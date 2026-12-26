@@ -68,7 +68,7 @@ def structured_tool(fn):
     )
     invoke.__annotations__ = dict(fn.__annotations__)
     invoke.__annotations__["return"] = dict[str, Any]
-    mcp.tool(annotations=READ)(invoke)
+    mcp.tool(description=inspect.getdoc(fn), annotations=READ)(invoke)
     return fn
 
 

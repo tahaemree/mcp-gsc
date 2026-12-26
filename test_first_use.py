@@ -276,3 +276,15 @@ class ToolText(unittest.IsolatedAsyncioTestCase):
         size = sum(len(json.dumps(t.model_dump(exclude_none=True))) for t in tools)
         self.assertLess(size, 33_500)
         self.assertIn("subdomains", mod.mcp.instructions)
+
+    async def test_source_indentation_is_not_sent(self):
+        # Python 3.13 strips it while compiling. Older versions keep it.
+        mod = _load_module()
+
+        async def sample_tool() -> str:
+            return ""
+
+        sample_tool.__doc__ = "First.\n\n    Args:\n        name: Text.\n    "
+        mod.structured_tool(sample_tool)
+        tools = {t.name: t.description for t in await mod.mcp.list_tools()}
+        self.assertEqual(tools["sample_tool"], "First.\n\nArgs:\n    name: Text.")
