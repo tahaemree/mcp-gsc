@@ -1,47 +1,12 @@
 # GSC Read Only
 
-### 2.5.0
-
-Use a private GSC_EXPERIMENTS_DIR. Append `--kind title --issue ctr` to record. After settlement run `gsc-readonly snapshot --id seo-01 --site sc-domain:example.com --days 28` to store click delta and CTR uncertainty once per window. seo_history filters by page_url and kind offline. Review previous declines before repeating a change. No automatic learning or attribution.
-
-### 2.4.0
-
-In a pull_request job after producing two public builds, use the offline action below with Python 3.11+ and Bash. Pin a reviewed commit for production. CLI equivalents --sitemap and --max-affected are optional. Supply one matching UTF-8 urlset, no indexes or remote fetch. Impact counts changed SEO findings and metadata summaries, not every HTML change. Exit 1 requires review, 2 means invalid input.
-
-```yaml
-- uses: tahaemree/mcp-gsc@v2.5.0
-  with:
-    base: https://example.org/
-    before: build-main
-    after: build-pr
-    sitemap: build-pr/sitemap.xml
-    max-affected: '25'
-```
-
-
-### 2.3.0
-
-MCP successes now return structured objects including no_data. Python functions retain legacy strings where applicable. Unmatched period metrics are null (missing_p1 or missing_p2). Try seo_health_report with page_prefix=https://example.com/tr/, countries=tur, devices=MOBILE and detail=compact or detailed. Scope also applies to generate_seo_backlog and prioritize_pages. doctor shows process counters (API attempts, window hits, tool calls), not billing.
-
-### 2.2.0
-
-Quick wins compare peer medians. plan_page_fix(include_devices=true) separates traffic mix and within-device CTR. Gross matched losses divided by net loss can exceed 1 when gains offset losses. Health coverage compares visible clicks to property totals, which may aggregate differently. measure_page_change adds the rest-of-site estimate, missing sides, query coverage and an approximate two-proportion test. Repeated impressions, seasonality and concurrent changes prevent causal claims.
-
-### 2.1.0
-
-The server reuses up to 12 settled report windows for 10 minutes in memory. Restart after account changes. Quota cooldown is shared, expired access is refreshed once on 401, and date lookup errors retain safe diagnostics. Docker includes both CLI commands. CI runs for main and PRs.
-
-### 2.0.1
-
-Review noindex removal and lost schema types in gsc-verify. Missing tags and duplicate tags are distinct. Inspection failures are unknown. Confirmed click losses rank first. Updated indexing, weekly and content skills.
-
 [Kurulum ve kullanım rehberi Türkçe](README.tr.md) · [Security model](SECURITY.md) · [Changes](CHANGELOG.md)
 
 A local Google Search Console MCP server for prioritizing SEO work across selected properties. Independent fork of [AminForou/mcp-gsc](https://github.com/AminForou/mcp-gsc/tree/c14acf58e8e6cf7b825995ede92f95533864e50c), based on 0.6.0. This is a community project. The original MIT license is preserved.
 
 **Migrating from upstream 0.6.0** Stdio only, exact property allowlist, read-only Google scope. No site or sitemap mutations, HTTP server, tool-triggered login, raw credentials in environment variables or automatic token migration. Original PyPI commands install upstream.
 
-## Five calls from data to a verified change
+## Five steps from data to a verified change
 
 1. `list_properties()` confirms the exact project ID. For setup trouble call `doctor(live=true)`.
 2. `seo_health_report(site_url="sc-domain:example.com", limit=5)` compares two complete 28-day totals and uses three page windows and two query/page windows to prepare tasks. This is seven analytics reads plus the freshness lookup. Optional `inspect_top` checks up to three URLs. Skip this broad report when the target page is already known.
@@ -49,16 +14,34 @@ A local Google Search Console MCP server for prioritizing SEO work across select
 4. Run `audit_page_html` on sanitized rendered public markup. The host agent maps routes to source, makes authorized edits and rebuilds. Compare with `gsc-verify` and rerun project tests before publishing.
 5. After real deployment, call `track_seo_experiment` for a registered record, or `measure_page_change` with the publication date. Neither tool publishes or schedules a follow-up.
 
-The server provides 29 read-only tools. HTML checks flag untyped JSON-LD nodes for review. Set `include_metadata=true` to see declared types. This is not rich-result validation. Reports distinguish `missing_totals`, `freshness_unknown`, `partial` and `reported`. The last status means the requested signals were returned, not that all pages were observed. An inspection result is independent of the data status. No aggregate score predicts rankings.
+The server provides 30 read-only tools. HTML checks flag untyped JSON-LD nodes for review. Set `include_metadata=true` to see declared types. This is not rich-result validation. Reports distinguish `missing_totals`, `freshness_unknown`, `partial` and `reported`. The last status means the requested signals were returned, not that all pages were observed. An inspection result is independent of the data status. No aggregate score predicts rankings.
 
-Run `uv run --no-sync python scripts/demo.py` after installation for a [fictional offline report](examples/site-report.json). It uses the real prioritization logic with fixture data.
+Run `uv run --no-sync python scripts/demo.py` after installation for a [fictional report and change preview](examples/site-report.json). It uses the real prioritization logic with fixture data.
+
+## Change preview and migration to 3.0
+
+Trace the route in Codex or Claude Code first. Example arguments for `preview_seo_change` follow. The host owns edits and supplies estimates. The server never opens these paths. Supply sanitized public HTML for render checks. See [release notes](#release-notes) for the PR action and post-deployment snapshots.
+
+Restart clients. Consume the MCP `structuredContent` object instead of parsing legacy strings. Check `status=no_data` and `isError=true`. Period comparisons use `missing_p2/missing_p1` in place of `new/lost`. Existing deployment records remain readable.
+
+```json
+{
+  "site_url": "sc-domain:example.com",
+  "page_url": "https://example.com/tr/blog/",
+  "kind": "template",
+  "source_files": ["src/blog/layout.tsx"],
+  "affected_pages": 12,
+  "countries": "tur",
+  "detail": "compact"
+}
+```
 
 ## Start on Windows
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git. Enable the [Search Console API](https://console.cloud.google.com/apis/library/searchconsole.googleapis.com) in your own project. Configure consent, add your test user if applicable and download a **Desktop app** OAuth client JSON from [Google Auth Platform](https://console.cloud.google.com/auth/clients). Keep it outside your checkout, in a folder accessible only to your account.
 
 ```powershell
-git clone --branch v2.5.0 https://github.com/tahaemree/mcp-gsc.git
+git clone --branch v3.0.0 https://github.com/tahaemree/mcp-gsc.git
 Set-Location mcp-gsc
 uv sync --locked --no-dev --no-editable
 .\.venv\Scripts\gsc-readonly.exe login --profile seo --client "C:\Private\client.json"
@@ -121,7 +104,7 @@ Open the target project with a host that can edit its source. The `seo_fix` MCP 
 
 - `plan_page_fix(site_url, page_url)` compares two settled 28-day windows using exact page filters. Four concurrent requests retrieve query rows and independent totals after freshness lookup. Each window samples up to 500 queries. Only matched queries can appear in the five largest losses. Check click coverage and missing rows.
 - `audit_page_html(site_url, page_url, html)` checks up to 500,000 characters of sanitized public HTML offline. It returns issue codes and checks, never the submitted markup. Look at the rendered page and HTTP headers separately. Review [title guidance](https://developers.google.com/search/docs/appearance/title-link), [canonical intent](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls) and [index directives](https://developers.google.com/search/docs/crawling-indexing/block-indexing) before changing shared templates.
-- `measure_page_change(site_url, page_url, deployed_on, days=28)` compares equal 7, 14 or 28 day windows around an actual deployment date (YYYY-MM-DD). The deployment day is excluded. Incomplete dates return `pending`. Missing rows return `missing_data`. CTR change uses percentage points and lower position is better. No causal inference.
+- `measure_page_change(site_url, page_url, deployed_on, days=28)` compares equal 7, 14 or 28 day windows around an actual deployment date (YYYY-MM-DD). The deployment day is excluded. Incomplete dates return `pending`. Absent dates return `missing_before`, `missing_after` or `missing_data`. CTR change uses percentage points and lower position is better. No causal inference.
 
 For static builds use `.venv/bin/gsc-verify --base https://example.com/ --before old --after new` (Windows uses `.venv\Scripts\gsc-verify.exe`). This offline command checks UTF-8 HTML in both public build directories, including new title collisions and removed files. It maps `blog/index.html` to `/blog/` and preserves other file extensions. Use rendered snapshots for dynamic routes. Exit 0 means no new warnings, 1 means review differences, 2 means invalid input. Review deliberate removals and redirects manually.
 
@@ -141,6 +124,45 @@ The first two checks use fixtures and an unconfigured stdio subprocess. The audi
 After reviewing dependency changes, use `uv lock --upgrade`, then `uv export --locked --no-dev --no-emit-project --no-header -o requirements.txt`. Repeat the checks and review both files together. CI runs on pushes, pull requests and weekly. To use Docker mount a restricted service account file read-only at runtime, set the path and allowlist and use interactive stdin without a TTY or exposed port. The optional bundle script requires a trusted local mcpb CLI and a pre-existing vault profile.
 
 ## Release notes
+
+### 3.0.0
+
+Use preview_seo_change for a pre-edit review. It runs plan_page_fix with device evidence, checks optional HTML and looks for previous declines among the ten latest same-kind records. The host supplies source labels and estimated route count. Missing inputs stay unknown. Use detail=detailed for full evidence. The MCP never edits or publishes.
+
+### 2.5.0
+
+Use a private GSC_EXPERIMENTS_DIR. Append `--kind title --issue ctr` to record. After settlement run `gsc-readonly snapshot --id seo-01 --site sc-domain:example.com --days 28` to store click delta and CTR uncertainty once per window. seo_history filters by page_url and kind offline. Review previous declines before repeating a change. No automatic learning or attribution.
+
+### 2.4.0
+
+In a pull_request job after producing two public builds, use the offline action below with Python 3.11+ and Bash. Pin a reviewed commit for production. CLI equivalents --sitemap and --max-affected are optional. Supply one matching UTF-8 urlset, no indexes or remote fetch. Impact counts changed SEO findings and metadata summaries, not every HTML change. Exit 1 requires review, 2 means invalid input.
+
+```yaml
+- uses: tahaemree/mcp-gsc@v3.0.0
+  with:
+    base: https://example.org/
+    before: build-main
+    after: build-pr
+    sitemap: build-pr/sitemap.xml
+    max-affected: '25'
+```
+
+
+### 2.3.0
+
+MCP successes now return structured objects including no_data. Python functions retain legacy strings where applicable. Unmatched period metrics are null (missing_p1 or missing_p2). Try seo_health_report with page_prefix=https://example.com/tr/, countries=tur, devices=MOBILE and detail=compact or detailed. Scope also applies to generate_seo_backlog and prioritize_pages. doctor shows process counters (API attempts, window hits, tool calls), not billing.
+
+### 2.2.0
+
+Quick wins compare peer medians. plan_page_fix(include_devices=true) separates traffic mix and within-device CTR. Gross matched losses divided by net loss can exceed 1 when gains offset losses. Health coverage compares visible clicks to property totals, which may aggregate differently. measure_page_change adds the rest-of-site estimate, missing sides, query coverage and an approximate two-proportion test. Repeated impressions, seasonality and concurrent changes prevent causal claims.
+
+### 2.1.0
+
+The server reuses up to 12 settled report windows for 10 minutes in memory. Restart after account changes. Quota cooldown is shared, expired access is refreshed once on 401, and date lookup errors retain safe diagnostics. Docker includes both CLI commands. CI runs for main and PRs.
+
+### 2.0.1
+
+Review noindex removal and lost schema types in gsc-verify. Missing tags and duplicate tags are distinct. Inspection failures are unknown. Confirmed click losses rank first. Updated indexing, weekly and content skills.
 
 ### 2.0.0
 

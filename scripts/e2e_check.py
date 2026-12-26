@@ -31,7 +31,7 @@ async def check():
             assert json.loads(caps.content[0].text)["allowed_property_count"] == 0
             for name, args in [
                 ("list_properties", {}),
-                ("seo_health_report", {"site_url":"sc-domain:invalid.example"}),
+                ("seo_health_report", {"site_url": "sc-domain:invalid.example"}),
                 ("prioritize_pages", {"site_url": "sc-domain:invalid.example"}),
             ]:
                 result = await client.call_tool(name, args)
@@ -53,7 +53,17 @@ async def check():
             )
             assert not audit.isError
             assert "noindex" in {f["code"] for f in audit.structuredContent["findings"]}
-            print("Offline structured HTML inspection passed.")
+            preview = await client.call_tool(
+                "preview_seo_change",
+                {
+                    "site_url": "sc-domain:example.org",
+                    "page_url": "https://example.org/",
+                    "kind": "template",
+                    "source_files": ["../private"],
+                },
+            )
+            assert preview.isError and "relative" in preview.content[0].text
+            print("Offline structured HTML and preview checks passed.")
 
 
 if __name__ == "__main__":

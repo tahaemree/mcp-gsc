@@ -1,3 +1,7 @@
+# GSC Read Only 3.0.0
+
+Use preview_seo_change for a pre-edit review. It runs plan_page_fix with device evidence, checks optional HTML and looks for previous declines among the ten latest same-kind records. The host supplies source labels and estimated route count. Missing inputs stay unknown. Use detail=detailed for full evidence. The MCP never edits or publishes.
+
 # GSC Read Only 2.5.0
 
 Use a private GSC_EXPERIMENTS_DIR. Append `--kind title --issue ctr` to record. After settlement run `gsc-readonly snapshot --id seo-01 --site sc-domain:example.com --days 28` to store click delta and CTR uncertainty once per window. seo_history filters by page_url and kind offline. Review previous declines before repeating a change. No automatic learning or attribution.

@@ -20,3 +20,12 @@ Work within the user's requested scope. For analysis-only tasks stop after the d
 - Edit the source of truth. Preserve language, brand, factual claims and deliberate index policies. For noindex or alternate canonicals check page intent, redirects, HTTP headers and localized variants. Do not remove intentional exclusions to clear a warning. Keep URLs stable unless a migration is explicitly in scope.
 - Run the project's appropriate checks and rebuild. Verify the rendered output of the target and an unaffected sibling route for shared template changes. With two public static builds run `gsc-verify --base https://example.org/ --before OLD_DIR --after NEW_DIR` using the actual deployment base. Exit 1 means review changes, 2 means an input problem. Inspect removed pages, new duplicate titles and unexpected indexability changes. Do not edit generated output.
 - Return evidence, edited files, tests, outstanding risks and a rollback pointer. Keep publication separate unless authorized. After actual deployment, use `track_seo_experiment` with an existing record, or `measure_page_change` with the Search Console deployment date. Never infer a deployment date from a commit. Report pending or incomplete data honestly and distinguish observations from attribution.
+
+
+## Review before editing
+
+- For a scoped project carry the full absolute page prefix, countries and devices into the report. Only pass country and device filters to exact-page tools. Keep unfiltered reports separate.
+- Before editing, trace shared templates and locale variants. Count matching routes from the host route manifest when available. Call `preview_seo_change` with the intended kind, repo-relative source labels, estimated affected page count and sanitized baseline markup. It runs `plan_page_fix` internally. Use detailed mode for query and device evidence.
+- Present the issue, proposed diff, affected paths, evidence limits, risk and rollback. Investigate outstanding checks. Compare prior declines via `seo_history` when enabled. Do not infer causation from a snapshot or treat a preview as authorization.
+- Verify target and sibling routes. For static builds pass `--max-affected` with the reviewed estimate and `--sitemap` for a matching local urlset. Investigate every exit 1 before release. Roll back only the authorized change if checks fail.
+- After publication record the issue and change category in the local CLI. Use `track_seo_experiment` for settled results and save a snapshot from the terminal when requested.

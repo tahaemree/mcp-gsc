@@ -322,3 +322,35 @@ class Regression(unittest.IsolatedAsyncioTestCase):
                 "unmeasured",
             )
             service.assert_not_called()
+
+    async def test_preview(self):
+        m = _load_module()
+        import os
+
+        def route(b):
+            if b.get("dimensions") == ["device"]:
+                return {"rows": [dict(keys=["MOBILE"], clicks=20, impressions=200)]}
+            if b.get("dimensions") == ["query"]:
+                return {"rows": [row("q", 20)]}
+            return {"rows": [dict(clicks=20, impressions=200)]}
+
+        with (
+            patch.dict(os.environ, {"GSC_EXPERIMENTS_DIR": ""}),
+            patch.object(
+                m, "get_gsc_service", return_value=_routed_service(route, FRESH)
+            ) as service,
+        ):
+            self.assertTrue(
+                (
+                    await m.preview_seo_change(SITE, PAGE, "content", ["../draft"])
+                ).isError
+            )
+            service.assert_not_called()
+            result = await m.preview_seo_change(
+                SITE, PAGE, "template", ["src/blog.ts"], 12, "<h1>Example</h1>"
+            )
+            self.assertEqual(result["risk"], "high")
+            self.assertIn("test_sibling_routes_and_locales", result["checks"])
+            self.assertFalse(result["ready_for_edit"])
+            self.assertEqual(result["verify"]["max_affected"], 12)
+            self.assertNotIn("Example", str(result))

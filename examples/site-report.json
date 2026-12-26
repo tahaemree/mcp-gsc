@@ -1,6 +1,11 @@
 {
   "source": "fictional_offline_fixture",
   "report": {
+    "scope": {
+      "page_prefix": null,
+      "countries": null,
+      "devices": null
+    },
     "site_url": "sc-domain:example.com",
     "through": "2026-06-28",
     "previous": {
@@ -148,5 +153,78 @@
       "gsc-verify",
       "track_seo_experiment"
     ]
+  },
+  "preview": {
+    "site_url": "sc-domain:example.com",
+    "page": "https://example.com/guides/coffee/",
+    "kind": "template",
+    "scope": {
+      "countries": null,
+      "devices": null
+    },
+    "host_estimate": {
+      "files": [
+        "src/guides/layout.tsx"
+      ],
+      "affected_pages": 12
+    },
+    "evidence": {
+      "confidence": "medium",
+      "matched_queries": 1,
+      "explained_loss_share": 1.0,
+      "evidence_limits": [],
+      "previous": {
+        "start": "2026-05-04",
+        "end": "2026-05-31",
+        "totals": {
+          "clicks": 150,
+          "impressions": 2000
+        },
+        "visible_click_share": 1.0
+      },
+      "current": {
+        "start": "2026-06-01",
+        "end": "2026-06-28",
+        "totals": {
+          "clicks": 95,
+          "impressions": 2000
+        },
+        "visible_click_share": 1.0
+      }
+    },
+    "html_findings": [
+      "canonical_absent",
+      "description_review"
+    ],
+    "history": {
+      "status": "checked",
+      "matched": 1,
+      "prior_declines": [
+        "coffee"
+      ],
+      "same_page": [
+        "coffee"
+      ]
+    },
+    "checks": [
+      "review_prior_declines",
+      "verify_index_intent_and_headers",
+      "test_sibling_routes_and_locales"
+    ],
+    "risk": "high",
+    "status": "investigate",
+    "ready_for_edit": false,
+    "next": "Confirm intent, reproduce the defect, preserve a baseline and review the proposed source diff with the host.",
+    "verify": {
+      "tool": "gsc-verify",
+      "max_affected": 12,
+      "compare": [
+        "target",
+        "sibling",
+        "sitemap"
+      ]
+    },
+    "rollback": "Revert only the scoped source change and rebuild against the saved baseline.",
+    "after_deployment": "Record the actual publication date, then measure and snapshot after settlement."
   }
 }

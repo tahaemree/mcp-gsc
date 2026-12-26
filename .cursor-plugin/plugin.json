@@ -1,7 +1,7 @@
 {
   "name": "gsc-readonly",
   "displayName": "Search Console Read Only",
-  "version": "2.5.0",
+  "version": "3.0.0",
   "description": "Read-only Search Console reporting for explicitly permitted properties. Requires gsc-readonly on PATH.",
   "author": {
     "name": "tahaemree"

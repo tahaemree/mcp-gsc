@@ -75,3 +75,8 @@ jobs:
       - run: uv run --no-sync gsc-verify --help
       - run: uv run --no-sync python scripts/e2e_check.py
       - run: uv run --no-sync python scripts/demo.py
+      - name: Verify offline example
+        run: >-
+          uv run --no-sync python -c "import json,pathlib,subprocess,sys;
+          assert json.loads(subprocess.check_output([sys.executable,'scripts/demo.py'])) ==
+          json.loads(pathlib.Path('examples/site-report.json').read_text())"

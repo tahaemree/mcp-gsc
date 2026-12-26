@@ -1,39 +1,4 @@
-# GSC Read Only 2.5.0
-
-### 2.5.0
-
-Özel GSC_EXPERIMENTS_DIR klasörü kullanın. record komutuna `--kind title --issue ctr` ekleyin. Veriler kesinleşince `gsc-readonly snapshot --id seo-01 --site sc-domain:example.com --days 28` ile tıklama farkını ve CTR belirsizliğini kaydedin. seo_history ile sayfa ve işlem türüne göre geçmişi inceleyin. Kayıtları silmek için JSON ve ilgili .result dosyalarını kaldırın.
-
-### 2.4.0
-
-PR işinde iki statik derleme oluşturduktan sonra aşağıdaki adımı Python 3.11+ ve Bash ile çalıştırın. Üretimde incelenen commit kimliğini sabitleyin. CLI seçenekleri --sitemap ve --max-affected isteğe bağlıdır. Tek yerel UTF-8 urlset kullanılır. Etki sayısı SEO bulgularındaki ve üst veri özetlerindeki değişiklikleri kapsar. 1 inceleme, 2 girdi hatasıdır.
-
-```yaml
-- uses: tahaemree/mcp-gsc@v2.5.0
-  with:
-    base: https://example.org/
-    before: build-main
-    after: build-pr
-    sitemap: build-pr/sitemap.xml
-    max-affected: '25'
-```
-
-
-### 2.3.0
-
-MCP yanıtları yapılandırılmış nesnelerdir. Eksik dönemlerin farkı null döner. seo_health_report için page_prefix=https://example.com/tr/, countries=tur, devices=MOBILE ve detail=compact veya detailed kullanın. generate_seo_backlog ve prioritize_pages aynı filtreleri destekler. doctor oturum sayaçlarını verir. Fatura tutarı hesaplanmaz.
-
-### 2.2.0
-
-Fırsatlar medyan ile kıyaslanır. plan_page_fix(include_devices=true) cihaz dağılımı ile cihaz içi CTR etkisini ayırır. Eşleşen brüt kaybın net kayba oranı 1’i aşabilir. Kapsam oranları farklı toplama yöntemlerinden etkilenebilir. measure_page_change kalan siteyi, eksik dönemleri, sorgu kapsamını ve yaklaşık CTR belirsizliğini gösterir. Sonuçlar nedensellik kanıtı değildir.
-
-### 2.1.0
-
-Sonuçları kesinleşen en fazla 12 rapor penceresi 10 dakika bellekte tutulur. Hesap değiştirince sunucuyu yeniden başlatın. Kota beklemesi ortaktır. 401 durumunda erişim bir defa yenilenir. Tarih sorgusu hataları ayırt edilir. Docker iki CLI komutunu da içerir.
-
-### 2.0.1
-
-gsc-verify artık noindex kaldırılmasını ve kaybolan şema türlerini incelemeye sunar. Eksik ve yinelenen etiketler ayrılır. Başarısız denetimler belirsiz kalır. Ölçülen kayıplar önceliklidir. Üç beceri güncellendi.
+# GSC Read Only 3.0.0
 
 Google Search Console verilerini Claude veya Codex ile incelemek için yerel MCP sunucusu. [Orijinal projenin](https://github.com/AminForou/mcp-gsc) bağımsız bir fork’udur. Google tarafından yayımlanmamıştır.
 
@@ -45,9 +10,27 @@ Google Search Console verilerini Claude veya Codex ile incelemek için yerel MCP
 4. `audit_page_html` ile önceki ve sonraki herkese açık HTML’yi kontrol et. Kod değişikliğini ajan kendi proje yetkileriyle yapar. İki statik derlemeyi `gsc-verify` ile karşılaştır.
 5. Yayından sonra `track_seo_experiment` ile kaydedilmiş deneyi ölç. Kayıt yoksa `measure_page_change` aracına gerçek yayın tarihini ver. Otomatik yayımlama veya zamanlanmış ölçüm yapılmaz.
 
-`freshness_unknown` güncelliğin doğrulanamadığını, `missing_totals` eksik dönem toplamını, `partial` boş veya kesilmiş sonuçları belirtir. `reported` tüm sayfaların Google tarafından döndürüldüğü anlamına gelmez.
+`freshness_unknown` güncelliğin doğrulanamadığını, `missing_totals` eksik dönem toplamını, `partial` boş, sınırlı veya farklı toplama düzeyindeki sonuçları belirtir. `reported` tüm sayfaların Google tarafından döndürüldüğü anlamına gelmez.
 
-[Örnek JSON raporu](examples/site-report.json) kurgusal verilerden üretildi. Kurulumdan sonra Google girişi olmadan `uv run --no-sync python scripts/demo.py` ile aynı raporu oluşturabilirsin.
+[Örnek rapor ve değişiklik önizlemesi](examples/site-report.json) kurgusal verilerden üretildi. Kurulumdan sonra Google girişi olmadan `uv run --no-sync python scripts/demo.py` ile aynı raporu oluşturabilirsin.
+
+## Değişiklik önizlemesi ve 3.0 geçişi
+
+Codex veya Claude Code ile önce rotayı kaynak dosyaya eşleyin. Aşağıdaki JSON, `preview_seo_change` için örnektir. Araç `plan_page_fix` çağrısını kendisi yapar. Ajan yalnızca izinli projeyi düzenler. Önizleme dosya açmaz. Eksik HTML ve tahmini etki doğrulama gerektirir. Yayından sonra kayıt ve ölçüm için [sürüm notlarına](#sürüm-notları) bakın.
+
+MCP istemcilerini yeniden başlatın. Eski metin ayrıştırıcılarında yapılandırılmış `structuredContent` nesnesine geçin. Veri yoksa `status=no_data`, hatada `isError=true` kontrol edin. Dönem karşılaştırmasında `new/lost` yerine `missing_p2/missing_p1` kullanın. Eski kayıtlar okunabilir.
+
+```json
+{
+  "site_url": "sc-domain:example.com",
+  "page_url": "https://example.com/tr/blog/",
+  "kind": "template",
+  "source_files": ["src/blog/layout.tsx"],
+  "affected_pages": 12,
+  "countries": "tur",
+  "detail": "compact"
+}
+```
 
 ## Windows’ta kurulum
 
@@ -56,7 +39,7 @@ Google Search Console verilerini Claude veya Codex ile incelemek için yerel MCP
 3. Git ve [uv](https://docs.astral.sh/uv/getting-started/installation/) kuruluysa PowerShell’de aşağıdaki komutları çalıştır. Örnekteki dosya yolunu değiştir.
 
 ```powershell
-git clone --branch v2.5.0 https://github.com/tahaemree/mcp-gsc.git
+git clone --branch v3.0.0 https://github.com/tahaemree/mcp-gsc.git
 Set-Location mcp-gsc
 uv sync --locked --no-dev --no-editable
 .\.venv\Scripts\gsc-readonly.exe login --profile seo --client "C:\Ozel\client.json"
@@ -121,6 +104,8 @@ MCP veriyi sağlar. Kaynak dosyalarını, projeyi açtığın Codex veya Claude 
 
 ### Ajanın kullanacağı araçlar
 
+30 salt okunur araç vardır. `doctor` ile oturum sayaçlarını, `get_capabilities` ile araç listesini inceleyin.
+
 | Araç | Sağladığı kanıt |
 |---|---|
 | `plan_page_fix` | Tam URL için iki 28 günlük dönem, sayfanın gerçek toplamları, sorguların kapsadığı tıklama payı ve ortak sorgulardaki en büyük beş kayıp |
@@ -141,7 +126,7 @@ HTML kontrolü sayfa açmaz. `include_metadata=true` ile JSON-LD türleri, başl
 
 ### 1.x sürümünden geçiş
 
-Fork klasöründe kaydedilmemiş değişiklik olmadığını kontrol et. `git fetch origin --tags`, `git switch --detach v2.5.0`, ardından `uv sync --locked --no-dev --no-editable --reinstall-package gsc-readonly-mcp` çalıştır. Aynı profil ve program yolunu koruyarak MCP istemcisini yeniden başlat.
+Fork klasöründe kaydedilmemiş değişiklik olmadığını kontrol et. `git fetch origin --tags`, `git switch --detach v3.0.0`, ardından `uv sync --locked --no-dev --no-editable --reinstall-package gsc-readonly-mcp` çalıştır. Aynı profil ve program yolunu koruyarak MCP istemcisini yeniden başlat.
 
 ## Yetkiler ve sorun giderme
 
@@ -155,6 +140,45 @@ Fork klasöründe kaydedilmemiş değişiklik olmadığını kontrol et. `git fe
 [Tüm araçlar ve doğrulama komutları](README.md) · [Güvenlik modeli](SECURITY.md)
 
 ## Sürüm notları
+
+### 3.0.0
+
+Değişiklikten önce preview_seo_change kullanın. Araç plan_page_fix ile cihaz verisini inceler, verilen HTML’yi kontrol eder ve aynı türdeki son on kayıtta gerileme arar. Kaynak dosya adlarını ve tahmini sayfa sayısını ajan projeden belirler. Eksik bilgi belirsiz kalır. Tüm kanıtlar için detail=detailed kullanın. MCP dosya değiştirmez ve yayın yapmaz.
+
+### 2.5.0
+
+Özel GSC_EXPERIMENTS_DIR klasörü kullanın. record komutuna `--kind title --issue ctr` ekleyin. Veriler kesinleşince `gsc-readonly snapshot --id seo-01 --site sc-domain:example.com --days 28` ile tıklama farkını ve CTR belirsizliğini kaydedin. seo_history ile sayfa ve işlem türüne göre geçmişi inceleyin. Kayıtları silmek için JSON ve ilgili .result dosyalarını kaldırın.
+
+### 2.4.0
+
+PR işinde iki statik derleme oluşturduktan sonra aşağıdaki adımı Python 3.11+ ve Bash ile çalıştırın. Üretimde incelenen commit kimliğini sabitleyin. CLI seçenekleri --sitemap ve --max-affected isteğe bağlıdır. Tek yerel UTF-8 urlset kullanılır. Etki sayısı SEO bulgularındaki ve üst veri özetlerindeki değişiklikleri kapsar. 1 inceleme, 2 girdi hatasıdır.
+
+```yaml
+- uses: tahaemree/mcp-gsc@v3.0.0
+  with:
+    base: https://example.org/
+    before: build-main
+    after: build-pr
+    sitemap: build-pr/sitemap.xml
+    max-affected: '25'
+```
+
+
+### 2.3.0
+
+MCP yanıtları yapılandırılmış nesnelerdir. Eksik dönemlerin farkı null döner. seo_health_report için page_prefix=https://example.com/tr/, countries=tur, devices=MOBILE ve detail=compact veya detailed kullanın. generate_seo_backlog ve prioritize_pages aynı filtreleri destekler. doctor oturum sayaçlarını verir. Fatura tutarı hesaplanmaz.
+
+### 2.2.0
+
+Fırsatlar medyan ile kıyaslanır. plan_page_fix(include_devices=true) cihaz dağılımı ile cihaz içi CTR etkisini ayırır. Eşleşen brüt kaybın net kayba oranı 1’i aşabilir. Kapsam oranları farklı toplama yöntemlerinden etkilenebilir. measure_page_change kalan siteyi, eksik dönemleri, sorgu kapsamını ve yaklaşık CTR belirsizliğini gösterir. Sonuçlar nedensellik kanıtı değildir.
+
+### 2.1.0
+
+Sonuçları kesinleşen en fazla 12 rapor penceresi 10 dakika bellekte tutulur. Hesap değiştirince sunucuyu yeniden başlatın. Kota beklemesi ortaktır. 401 durumunda erişim bir defa yenilenir. Tarih sorgusu hataları ayırt edilir. Docker iki CLI komutunu da içerir.
+
+### 2.0.1
+
+gsc-verify artık noindex kaldırılmasını ve kaybolan şema türlerini incelemeye sunar. Eksik ve yinelenen etiketler ayrılır. Başarısız denetimler belirsiz kalır. Ölçülen kayıplar önceliklidir. Üç beceri güncellendi.
 
 ### 2.0.0
 
