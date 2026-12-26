@@ -1,3 +1,7 @@
+# GSC Read Only 2.3.0
+
+MCP successes now return structured objects including no_data. Python functions retain legacy strings where applicable. Unmatched period metrics are null (missing_p1 or missing_p2). Try seo_health_report with page_prefix=https://example.com/tr/, countries=tur, devices=MOBILE and detail=compact or detailed. Scope also applies to generate_seo_backlog and prioritize_pages. doctor shows process counters (API attempts, window hits, tool calls), not billing.
+
 # GSC Read Only 2.2.0
 
 Quick wins compare peer medians. plan_page_fix(include_devices=true) separates traffic mix and within-device CTR. Gross matched losses divided by net loss can exceed 1 when gains offset losses. Health coverage compares visible clicks to property totals, which may aggregate differently. measure_page_change adds the rest-of-site estimate, missing sides, query coverage and an approximate two-proportion test. Repeated impressions, seasonality and concurrent changes prevent causal claims.

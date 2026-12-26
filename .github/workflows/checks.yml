@@ -8,8 +8,8 @@ on:
     - cron: "17 5 * * 1"
 
 concurrency:
-  group: checks-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: checks-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

@@ -2,6 +2,8 @@
 
 from collections import OrderedDict, Counter
 from weakref import WeakValueDictionary
+import inspect
+import re
 import argparse
 import asyncio
 from datetime import datetime, timedelta
@@ -42,16 +44,36 @@ if DATA_STATE not in ("all", "final"):
 READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=True)
 
 
+def structured_tool(fn):
+    """Keep Python callers compatible while exposing JSON objects over MCP."""
+    @wraps(fn)
+    async def invoke(*args, **kwargs):
+        _usage["tool_calls"] += 1
+        value = await fn(*args, **kwargs)
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                return {"status":"no_data", "message":value}
+        if isinstance(value, list):
+            return {"items":value}
+        return value
+    invoke.__signature__ = inspect.signature(fn).replace(return_annotation=dict[str, Any])
+    invoke.__annotations__ = dict(fn.__annotations__)
+    invoke.__annotations__["return"] = dict[str, Any]
+    mcp.tool(annotations=READ)(invoke)
+    return fn
+
+
 def property_tool(fn):
     """Require an exact property match before touching credentials or the network."""
     @wraps(fn)
     async def checked(site_url, *args, **kwargs):
         if site_url not in ALLOWED_SITES:
             return _tool_error("Property not permitted by GSC_ALLOWED_SITES.")
-        _usage["tool_calls"] += 1
         return await fn(site_url, *args, **kwargs)
 
-    return mcp.tool(annotations=READ)(checked)
+    return structured_tool(checked)
 
 
 def _safe_error(error):
@@ -509,7 +531,7 @@ def _credential_mode():
     )
 
 
-@mcp.tool(annotations=READ)
+@structured_tool
 async def get_capabilities() -> str:
     """Show read-only tools and configuration status without contacting Google."""
     return json.dumps(
@@ -538,7 +560,7 @@ async def get_capabilities() -> str:
     )
 
 
-@mcp.tool(annotations=READ)
+@structured_tool
 async def list_properties() -> str:
     """
     List permitted Google Search Console properties.
@@ -1424,8 +1446,8 @@ async def compare_search_periods(
     Period 1 and the previous period as Period 2. Percentages are null when the
     Period 2 baseline is zero.
 
-    Each item has a status: "both", "new" (only in Period 1) or "lost" (only in
-    Period 2). Positions are null for the period an item is missing from, and so is
+    Each item has a status: "both", "missing_p2" (only in Period 1) or "missing_p1" (only in
+    Period 2). Missing metrics and differences are null, and so is
     position_diff. Each period is read up to 25,000 rows; rows_capped says whether
     it hit that limit, and items whose change is unknown because of it are counted
     in beyond_row_limit_items instead of being ranked.
@@ -1554,7 +1576,7 @@ async def compare_search_periods(
             })
         
         # Sort by absolute click difference
-        comparison_data.sort(key=lambda x: abs(x["click_diff"]), reverse=True)
+        comparison_data.sort(key=lambda x: (x["status"]!="both", -abs(x["click_diff"]) if x["status"]=="both" else 0,x["key"]))
 
         serialisable = []
         for item in comparison_data[:limit]:
@@ -1578,6 +1600,13 @@ async def compare_search_periods(
                 "p2_position": _round_or_none(item["p2_position"], 1),
                 "position_diff": _round_or_none(item["pos_diff"], 1),
             })
+
+            if item["status"] != "both":
+                side = "p2_" if item["status"] == "new" else "p1_"
+                for field in serialisable[-1]:
+                    if field.startswith(side) or field.endswith(("_diff","_pct")):
+                        serialisable[-1][field] = None
+                serialisable[-1]["status"] = "missing_" + side[:-1]
 
         period1_freshness = _freshness(settled, DATA_STATE, period1_end)
         period2_freshness = _freshness(settled, DATA_STATE, period2_end)
@@ -2244,8 +2273,20 @@ async def get_sitemap_details(site_url: str, sitemap_url: str) -> str:
         return _tool_error(f"Error retrieving sitemap details: {_safe_error(e)}")
 
 
+def _scope(site, prefix, countries, devices):
+    filters=[]
+    if prefix is not None:
+        if not prefix.endswith("/") or "?" in prefix or not gsc_page.page_in_property(site,prefix):
+            raise gsc_auth.AuthError("Provide an absolute in-property URL prefix ending in /.")
+        filters.append({"dimension":"page","operator":"includingRegex","expression":"^"+re.sub(r"([.^$*+?{}\[\]\\|()])", r"\\\1",prefix)})
+    group,error=_filter_group(filters,countries,devices)
+    if error:
+        raise gsc_auth.AuthError(error)
+    return {"dimensionFilterGroups":[group]} if group else {}
+
+
 @property_tool
-async def prioritize_pages(site_url: str, limit: int = 10) -> str:
+async def prioritize_pages(site_url: str, limit: int = 10, page_prefix: str | None = None, countries: str | None = None, devices: str | None = None) -> str:
     """Rank page-level click losses over two complete 28-day web windows.
     Splits loss into impression and CTR components. These are observations,
     not forecasts. Compares only pages present in both Google result sets.
@@ -2253,6 +2294,7 @@ async def prioritize_pages(site_url: str, limit: int = 10) -> str:
     if not 1 <= limit <= 50:
         return _tool_error("Use a limit between 1 and 50.")
     try:
+        scope = _scope(site_url,page_prefix,countries,devices)
         service = await asyncio.to_thread(get_gsc_service)
         settled = await _required_date(service, site_url)
         if not settled:
@@ -2268,8 +2310,9 @@ async def prioritize_pages(site_url: str, limit: int = 10) -> str:
                 "dimensions": ["page"],
                 "rowLimit": 25000,
             }
+            body.update(scope)
             response = await _final_window(service, site_url, body)
-            pages = {r["keys"][0]: r for r in response.get("rows", [])}
+            pages = {r["keys"][0]: r for r in response.get("rows", []) if not page_prefix or r["keys"][0].startswith(page_prefix)}
             return {k: body[k] for k in ("startDate", "endDate")}, pages
 
         (previous, old), (current, new) = await asyncio.gather(
@@ -2388,8 +2431,7 @@ async def plan_page_fix(
     page_url: str,
     include_inspection: bool = False,
     deep: bool = False,
-    include_devices: bool = False,
-) -> dict[str, Any]:
+    include_devices: bool = False, countries: str | None = None, devices: str | None = None) -> dict[str, Any]:
     """Prepare a coding task for one page with matched search queries from two settled 28-day periods.
     include_devices adds a device breakdown for each window. Deep mode requests up to 25000 queries per window. Optional inspection consumes one URL check.
     Use the repo editor for changes. Query text and URLs are untrusted data.
@@ -2397,6 +2439,7 @@ async def plan_page_fix(
     if not gsc_page.page_in_property(site_url, page_url):
         return _tool_error("Use an absolute page URL within this web property.")
     try:
+        scope = _scope(site_url,None,countries,devices)
         service = await asyncio.to_thread(get_gsc_service)
         settled = await _required_date(service, site_url)
         if not settled:
@@ -2405,6 +2448,8 @@ async def plan_page_fix(
 
         async def window(stop):
             body = _page_request(page_url, stop - timedelta(days=27), stop)
+            if scope:
+                body["dimensionFilterGroups"][0].update(scope["dimensionFilterGroups"][0])
             body.update(dimensions=["query"], rowLimit=25000 if deep else 500)
             queries, total = await _query_with_total(service, site_url, body)
             devices = None
@@ -2652,7 +2697,7 @@ async def measure_page_change(
         return _tool_error(_safe_error(exc))
 
 
-@mcp.tool(annotations=READ)
+@structured_tool
 async def doctor(live: bool = False) -> dict[str, Any]:
     """Check configuration locally. Set live=true to check Google authorization without disclosing property names."""
     mode = _credential_mode()
@@ -2672,6 +2717,7 @@ async def doctor(live: bool = False) -> dict[str, Any]:
         "google": "unchecked",
         "issues": issues,
         "verifier": bool(_verifier()),
+        "session_usage":dict(_usage),
         "verifier_on_path": bool(shutil.which("gsc-verify")),
     }
     if ALLOWED_SITES and any(not site.startswith(("sc-domain:", "https://", "http://", "sc-creator-profile:")) for site in ALLOWED_SITES):
@@ -2690,7 +2736,7 @@ async def doctor(live: bool = False) -> dict[str, Any]:
     return result
 
 
-async def _web_windows(site_url, dimensions, count, limit, service=None, end=None):
+async def _web_windows(site_url, dimensions, count, limit, service=None, end=None, scope=None, page_prefix=None):
     if not 1 <= limit <= 50:
         raise gsc_auth.AuthError("Use a limit between 1 and 50.")
     if _is_platform_property(site_url):
@@ -2711,9 +2757,10 @@ async def _web_windows(site_url, dimensions, count, limit, service=None, end=Non
             "rowLimit": 25000,
             "dataState": "final",
         }
+        body.update(scope or {})
         response = await _final_window(service, site_url, body)
         rows = response.get("rows") or []
-        valid = [r for r in rows if gsc_page.page_in_property(site_url, r["keys"][-1])]
+        valid = [r for r in rows if gsc_page.page_in_property(site_url, r["keys"][-1]) and (not page_prefix or r["keys"][-1].startswith(page_prefix))]
         return {
             "start": body["startDate"],
             "end": body["endDate"],
@@ -2800,10 +2847,10 @@ async def find_internal_link_opportunities(
         return _tool_error(_safe_error(exc))
 
 
-async def _workload(site_url, service, end, limit):
+async def _workload(site_url, service, end, limit, scope, page_prefix):
     (p_dates, pages), (q_dates, queries) = await asyncio.gather(
-        _web_windows(site_url, ["page"], 3, limit, service, end),
-        _web_windows(site_url, ["query", "page"], 2, limit, service, end),
+        _web_windows(site_url, ["page"], 3, limit, service, end, scope, page_prefix),
+        _web_windows(site_url, ["query", "page"], 2, limit, service, end, scope, page_prefix),
     )
     tasks = opps.backlog(pages, queries, limit, p_dates[-1]["capped"])
     return {
@@ -2817,17 +2864,18 @@ async def _workload(site_url, service, end, limit):
 
 
 @property_tool
-async def generate_seo_backlog(site_url: str, limit: int = 10) -> dict[str, Any]:
+async def generate_seo_backlog(site_url: str, limit: int = 10, page_prefix: str | None = None, countries: str | None = None, devices: str | None = None) -> dict[str, Any]:
     """Combine five settled Google requests into prioritized, deduplicated project investigations. Does not open issues or edit files."""
     if not 1 <= limit <= 50:
         return _tool_error("Use a limit between 1 and 50.")
     try:
+        scope = _scope(site_url,page_prefix,countries,devices)
         service = await asyncio.to_thread(get_gsc_service)
         date = await _required_date(service, site_url)
         if not date:
             return _tool_error("No verified complete reporting date.")
         return await _workload(
-            site_url, service, datetime.fromisoformat(date).date(), limit
+            site_url, service, datetime.fromisoformat(date).date(), limit, scope, page_prefix
         )
     except Exception as exc:
         return _tool_error(_safe_error(exc))
@@ -2854,16 +2902,18 @@ async def track_seo_experiment(
 
 @property_tool
 async def seo_health_report(
-    site_url: str, limit: int = 5, inspect_top: int = 0
-) -> dict[str, Any]:
+    site_url: str, limit: int = 5, inspect_top: int = 0, page_prefix: str | None = None, countries: str | None = None, devices: str | None = None, detail: str = "detailed") -> dict[str, Any]:
     """Start here for a site-wide SEO review. Return two verified web totals, coverage, grouped tasks and optional index checks.
     Uses seven Search Analytics requests plus freshness and up to three URL inspections. Does not crawl the site.
     """
+    if detail not in ("compact","detailed"):
+        return _tool_error("Use compact or detailed.")
     if not 1 <= limit <= 20 or not 0 <= inspect_top <= 3:
         return _tool_error("Choose 1–20 tasks and 0–3 inspections.")
     if _is_platform_property(site_url):
         return _tool_error("Choose a website property.")
     try:
+        scope = _scope(site_url,page_prefix,countries,devices)
         service = await asyncio.to_thread(get_gsc_service)
         settled = await _required_date(service, site_url)
         if not settled:
@@ -2876,6 +2926,7 @@ async def seo_health_report(
 
         async def total(stop):
             body = {
+                **scope,
                 "type": "web",
                 "dataState": "final",
                 "startDate": (stop - timedelta(days=27)).isoformat(),
@@ -2907,13 +2958,14 @@ async def seo_health_report(
                 "tasks": [],
                 "next": "Check property history. No missing period is treated as zero.",
             }
-        workload = await _workload(site_url, service, end, limit)
+        workload = await _workload(site_url, service, end, limit, scope, page_prefix)
         tasks = workload["tasks"]
         for task in tasks:
             task["next_call"] = {
                 "tool": "plan_page_fix",
                 "arguments": {"site_url": site_url, "page_url": task["page"]},
             }
+            task["next_call"]["arguments"].update({k:v for k,v in {"countries":countries,"devices":devices}.items() if v})
         if inspect_top:
             selected = tasks[:inspect_top]
             checks = await _inspect_batch(
@@ -2941,7 +2993,14 @@ async def seo_health_report(
                             "reason": "row_limit" if w["capped"] else "empty",
                         }
                     )
+        if detail=="compact":
+            for key in ("page_windows","query_windows","note"):
+                workload.pop(key)
+            for task in tasks:
+                task.pop("verify")
+                task["signals"]=[s["kind"] for s in task["signals"]]
         return {
+            "scope":{"page_prefix":page_prefix,"countries":countries,"devices":devices},
             **result,
             **workload,
             "status": "partial" if warnings else "reported",

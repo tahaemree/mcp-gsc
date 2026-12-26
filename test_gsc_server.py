@@ -713,9 +713,7 @@ class TestCompareSearchPeriods(unittest.IsolatedAsyncioTestCase):
         # Position worsened from 10.6 to 14.4 → negative delta.
         self.assertEqual(item["position_diff"], -3.8)
 
-    async def test_zero_baseline_yields_null_percentage(self):
-        # Key present only in Period 1 → Period 2 baseline is zero, so pct is null
-        # rather than dividing by zero.
+    async def test_missing_baseline_yields_unknown_delta(self):
         mod = _load_module()
         service = _routed_service(lambda body: {
             "2026-04-01": {"rows": [{"keys": ["seo"], "clicks": 10, "impressions": 100, "ctr": 0.1, "position": 5.0}]},
@@ -728,7 +726,7 @@ class TestCompareSearchPeriods(unittest.IsolatedAsyncioTestCase):
                 "2026-03-01", "2026-03-28",
             )
         item = json.loads(result)["comparison"][0]
-        self.assertEqual(item["click_diff"], 10)
+        self.assertIsNone(item["click_diff"])
         self.assertIsNone(item["click_pct"])
         self.assertIsNone(item["imp_pct"])
 
@@ -755,14 +753,14 @@ class TestCompareSearchPeriods(unittest.IsolatedAsyncioTestCase):
             mod, [self._row("new-q", 10, 7.0)], [self._row("lost-q", 30, 4.0)],
         )
         by_key = {item["key"][0]: item for item in data["comparison"]}
-        self.assertEqual(by_key["new-q"]["status"], "new")
+        self.assertEqual(by_key["new-q"]["status"], "missing_p2")
         self.assertEqual(by_key["new-q"]["p1_position"], 7.0)
         self.assertIsNone(by_key["new-q"]["p2_position"])
         self.assertIsNone(by_key["new-q"]["position_diff"])
-        self.assertEqual(by_key["lost-q"]["status"], "lost")
+        self.assertEqual(by_key["lost-q"]["status"], "missing_p1")
         self.assertIsNone(by_key["lost-q"]["p1_position"])
         self.assertIsNone(by_key["lost-q"]["position_diff"])
-        self.assertEqual(by_key["lost-q"]["click_diff"], -30)
+        self.assertEqual(by_key["lost-q"]["click_diff"], None)
 
     async def test_requests_full_row_limit(self):
         mod = _load_module()
@@ -785,7 +783,7 @@ class TestCompareSearchPeriods(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(data["period2"]["rows_capped"])
         keys = [item["key"][0] for item in data["comparison"]]
         self.assertNotIn("tail", keys)
-        # "b" and "c" are missing from period 1, which was not capped, so they are real losses.
+        # "b" and "c" are missing from period 1, so their deltas remain unknown.
         self.assertEqual(sorted(keys), ["a", "b", "c"])
         self.assertEqual(data["beyond_row_limit_items"], 1)
         self.assertTrue(any("row API limit" in w for w in data["warnings"]))

@@ -203,3 +203,61 @@ class Regression(unittest.IsolatedAsyncioTestCase):
             result = await m.plan_page_fix(SITE, PAGE)
             self.assertEqual(result["explained_loss_share"], 0.21)
             self.assertEqual(result["confidence"], "low")
+
+    async def test_scope_and_compact(self):
+        m = _load_module()
+        api = _routed_service(workload, FRESH)
+        with patch.object(m, "get_gsc_service", return_value=api) as service:
+            self.assertTrue(
+                (
+                    await m.seo_health_report(SITE, page_prefix="https://other.com/")
+                ).isError
+            )
+            service.assert_not_called()
+            report = await m.seo_health_report(
+                SITE,
+                page_prefix=PAGE,
+                countries="tur",
+                devices="mobile",
+                detail="compact",
+            )
+            self.assertNotIn("page_windows", report)
+            self.assertEqual(
+                report["tasks"][0]["next_call"]["arguments"]["countries"], "tur"
+            )
+            from test_gsc_server import _bodies
+
+            self.assertEqual(len(_bodies(api)), 7)
+            for b in _bodies(api):
+                g = b["dimensionFilterGroups"][0]
+                self.assertEqual(len(g["filterLists"]), 2)
+                self.assertIn(r"example\.com", g["filters"][0]["expression"])
+
+    async def test_mcp_contract(self):
+        m = _load_module()
+        tools = {t.name: t for t in await m.mcp.list_tools()}
+        self.assertTrue(all(t.outputSchema for t in tools.values()))
+        import re
+
+        for skill in Path("skills").glob("*/SKILL.md"):
+            for name in re.findall(
+                r"`([a-z]+_[a-z_]+)`", skill.read_text(encoding="utf8")
+            ):
+                if name.startswith(
+                    (
+                        "get_",
+                        "find_",
+                        "plan_",
+                        "inspect_",
+                        "batch_",
+                        "list_",
+                        "measure_",
+                        "track_",
+                        "audit_",
+                        "seo_health_",
+                    )
+                ):
+                    self.assertIn(name, tools)
+        self.assertIn(
+            "sort_by", tools["get_advanced_search_analytics"].inputSchema["properties"]
+        )
