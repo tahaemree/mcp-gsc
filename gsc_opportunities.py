@@ -115,6 +115,25 @@ def quick_wins(rows, limit):
     )
 
 
+def near_first_page(rows, limit):
+    """Queries just past the first page. Needs no peers, so small sites get a starting point."""
+    found = [
+        {
+            "page": row["keys"][1],
+            "query": row["keys"][0],
+            "impressions": row["impressions"],
+            "clicks": row["clicks"],
+            "position": round(row["position"], 2),
+            "confidence": "medium" if row["impressions"] >= 100 else "low",
+        }
+        for row in rows
+        if 10 < (row.get("position") or 0) <= 20 and row["impressions"] >= 10
+    ]
+    return nsmallest(
+        limit, found, key=lambda x: (-x["impressions"], x["page"], x["query"])
+    )
+
+
 def decay(windows, limit):
     maps = [{r["keys"][0]: r for r in rows} for rows in windows]
     found = []
@@ -246,6 +265,15 @@ def backlog(pages, queries, limit, capped):
             4,
             item["illustrative_gap_clicks"],
             "Review snippet and device mix before changing titles.",
+            item,
+        )
+    for item in near_first_page(queries[-1], limit):
+        add(
+            item["page"],
+            "near_first_page",
+            5,
+            item["impressions"],
+            "Check that the page answers this query well, then review internal links.",
             item,
         )
     selected = nsmallest(
