@@ -9,7 +9,7 @@ from pathlib import Path
 from google.auth.transport.requests import Request
 from google.oauth2 import service_account
 from google.oauth2.credentials import Credentials
-from google_auth_oauthlib.flow import InstalledAppFlow
+from google_auth_oauthlib.flow import InstalledAppFlow, WSGITimeoutError
 from googleapiclient.discovery import build
 
 SCOPES = ["https://www.googleapis.com/auth/webmasters.readonly"]
@@ -48,9 +48,24 @@ def _service(profile):
 
 def _read(path):
     file = Path(path)
-    if not file.is_absolute() or not file.is_file():
+    if not file.is_absolute():
         raise AuthError("Supply an absolute path to a trusted Google JSON file.")
-    data = json.loads(file.read_text(encoding="utf-8"))
+    if file.is_dir():
+        raise AuthError("This path is a folder. Supply the Google JSON file inside it.")
+    if not file.is_file():
+        # Windows hides known extensions, so a renamed download often gets two.
+        twice = file.with_name(file.name + ".json")
+        if twice.is_file():
+            raise AuthError(f"File not found, but {twice.name} exists. Rename it.")
+        raise AuthError(
+            "File not found. Check the folder and name of the downloaded Google JSON file."
+        )
+    try:
+        data = json.loads(file.read_text(encoding="utf-8-sig"))
+    except ValueError:
+        raise AuthError("This file is not valid JSON. Download it again.") from None
+    except OSError:
+        raise AuthError("This file cannot be read. Check its permissions.") from None
     if not isinstance(data, dict):
         raise AuthError("Invalid Google JSON file.")
     return data
@@ -66,9 +81,21 @@ def _client_id(value):
 
 def login(profile, path):
     name = _service(profile)
-    client = _read(path).get("installed", {})
+    data = _read(path)
+    if "web" in data:
+        raise AuthError(
+            "This is a Web application client. Create a Desktop app client instead."
+        )
+    if data.get("type") == "service_account":
+        raise AuthError(
+            "This is a service account key. It needs no login. Set GSC_CREDENTIALS_PATH."
+        )
+    client = data.get("installed")
+    client = client if isinstance(client, dict) else {}
     if client.get("auth_uri") != AUTH_URI or client.get("token_uri") != TOKEN_URI:
         raise AuthError("Use a Google Desktop app client with Google OAuth endpoints.")
+    if not client.get("client_id") or not client.get("client_secret"):
+        raise AuthError("The file lacks client_id or client_secret. Download it again.")
     store = _vault()
     config = {
         "client_id": _client_id(client["client_id"]),
@@ -80,15 +107,24 @@ def login(profile, path):
     flow = InstalledAppFlow.from_client_config(
         {"installed": config}, SCOPES, autogenerate_code_verifier=True
     )
-    creds = flow.run_local_server(
-        host="127.0.0.1",
-        port=0,
-        timeout_seconds=180,
-        prompt="consent select_account",
-        access_type="offline",
-        include_granted_scopes="false",
-        authorization_prompt_message="Complete consent in your browser.",
-    )
+    try:
+        creds = flow.run_local_server(
+            host="127.0.0.1",
+            port=0,
+            timeout_seconds=180,
+            prompt="consent select_account",
+            access_type="offline",
+            include_granted_scopes="false",
+            authorization_prompt_message="Complete consent in your browser.",
+        )
+    except WSGITimeoutError:
+        raise AuthError("No consent within three minutes. Run login again.") from None
+    except Exception as exc:
+        if getattr(exc, "error", None) != "access_denied":
+            raise
+        raise AuthError(
+            "Access was declined in the browser. Run login again and allow read access."
+        ) from None
     granted = flow.oauth2session.token.get("scope", [])
     if isinstance(granted, str):
         granted = granted.split()
@@ -107,6 +143,11 @@ def login(profile, path):
             }
         ),
     )
+
+
+def has_login(profile):
+    """Whether the vault holds a grant. The grant itself is never returned."""
+    return bool(_vault().get_password(_service(profile), "oauth"))
 
 
 def logout(profile):

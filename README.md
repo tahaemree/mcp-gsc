@@ -14,7 +14,7 @@ A local Google Search Console MCP server for prioritizing SEO work across select
 4. Run `audit_page_html` on sanitized rendered public markup. The host agent maps routes to source, makes authorized edits and rebuilds. Compare with `gsc-verify` and rerun project tests before publishing.
 5. After real deployment, call `track_seo_experiment` for a registered record, or `measure_page_change` with the publication date. Neither tool publishes or schedules a follow-up.
 
-The server provides 30 read-only tools. HTML checks flag untyped JSON-LD nodes for review. Set `include_metadata=true` to see declared types. This is not rich-result validation. Reports distinguish `missing_totals`, `freshness_unknown`, `partial` and `reported`. The last status means the requested signals were returned, not that all pages were observed. An inspection result is independent of the data status. No aggregate score predicts rankings.
+The server provides 30 read-only tools. HTML checks flag untyped JSON-LD nodes for review. Set `include_metadata=true` to see declared types. This is not rich-result validation. Reports distinguish `missing_totals`, `no_baseline` (no earlier period to compare), `freshness_unknown`, `partial` and `reported`. The last status means the requested signals were returned, not that all pages were observed. An inspection result is independent of the data status. No aggregate score predicts rankings.
 
 Run `uv run --no-sync python scripts/demo.py` after installation for a [fictional report and change preview](examples/site-report.json). It uses the real prioritization logic with fixture data.
 
@@ -48,7 +48,7 @@ uv sync --locked --no-dev --no-editable
 (Resolve-Path .\.venv\Scripts\gsc-readonly.exe).Path
 ```
 
-On Linux or macOS use `./.venv/bin/gsc-readonly` and an absolute client path. Login opens a browser from your terminal and waits on 127.0.0.1 for up to three minutes. Check the account and grant only Search Console read access. The OS vault stores the client credentials and refresh token. Remove the downloaded JSON from shared or synced folders.
+On Linux or macOS use `./.venv/bin/gsc-readonly` and an absolute client path. Login opens a browser from your terminal and waits on 127.0.0.1 for up to three minutes. Check the account and grant only Search Console read access. While the Google consent screen is in Testing, [a login lasts seven days](https://developers.google.com/identity/protocols/oauth2#expiration). Run `login` again when the tools report an expired sign-in. The OS vault stores the client credentials and refresh token. Remove the downloaded JSON from shared or synced folders.
 
 Replace the example executable and properties in the MCP client configuration. Windows accepts forward slashes in JSON. Restart the client.
 
@@ -106,7 +106,7 @@ Open the target project with a host that can edit its source. The `seo_fix` MCP 
 - `audit_page_html(site_url, page_url, html)` checks up to 500,000 characters of sanitized public HTML offline. It returns issue codes and checks, never the submitted markup. Look at the rendered page and HTTP headers separately. Review [title guidance](https://developers.google.com/search/docs/appearance/title-link), [canonical intent](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls) and [index directives](https://developers.google.com/search/docs/crawling-indexing/block-indexing) before changing shared templates.
 - `measure_page_change(site_url, page_url, deployed_on, days=28)` compares equal 7, 14 or 28 day windows around an actual deployment date (YYYY-MM-DD). The deployment day is excluded. Incomplete dates return `pending`. Absent dates return `missing_before`, `missing_after` or `missing_data`. CTR change uses percentage points and lower position is better. No causal inference.
 
-For static builds use `.venv/bin/gsc-verify --base https://example.com/ --before old --after new` (Windows uses `.venv\Scripts\gsc-verify.exe`). This offline command checks UTF-8 HTML in both public build directories, including new title collisions and removed files. It maps `blog/index.html` to `/blog/` and preserves other file extensions. Use rendered snapshots for dynamic routes. Exit 0 means no new warnings, 1 means review differences, 2 means invalid input. Review deliberate removals and redirects manually.
+For static builds use `.venv/bin/gsc-verify --base https://example.com/ --before old --after new` (Windows uses `.venv\Scripts\gsc-verify.exe`). This offline command checks UTF-8 HTML in both public build directories, including new title, description and H1 collisions and removed files. `duplicates` lists every collision in the new build. It maps `blog/index.html` to `/blog/` and preserves other file extensions. Use rendered snapshots for dynamic routes. Exit 0 means no new warnings, 1 means review differences, 2 means invalid input. Review deliberate removals and redirects manually.
 
 When upgrading from 1.x, check out the new tag and run `uv sync --locked --no-dev --no-editable --reinstall-package gsc-readonly-mcp` before restarting the client.
 
@@ -124,6 +124,10 @@ The first two checks use fixtures and an unconfigured stdio subprocess. The audi
 After reviewing dependency changes, use `uv lock --upgrade`, then `uv export --locked --no-dev --no-emit-project --no-header -o requirements.txt`. Repeat the checks and review both files together. CI runs on pushes, pull requests and weekly. To use Docker mount a restricted service account file read-only at runtime, set the path and allowlist and use interactive stdin without a TTY or exposed port. The optional bundle script requires a trusted local mcpb CLI and a pre-existing vault profile.
 
 ## Release notes
+
+### Unreleased
+
+seo_health_report returns no_baseline for a property without an earlier period and still lists tasks. Comparisons stay null. Queries at positions >10 to 20 with 10 or more impressions become near_first_page candidates (low confidence under 100), so small sites get a starting point. Sites without recent impressions use the last settled day with data from the past 90 days. gsc-verify also flags new duplicate descriptions and H1 headings. Its duplicates field lists existing ones without failing the check. login names the exact file or consent problem, an expired login says which command to run, and doctor reports a missing login offline.
 
 ### 3.0.0
 

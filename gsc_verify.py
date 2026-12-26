@@ -15,7 +15,7 @@ from gsc_page import inspect_markup
 
 def scan(folder, base, style="file", exclude=()):
     issues = {}
-    titles = defaultdict(list)
+    shared = defaultdict(list)
     root = folder.resolve(strict=True)
     for path in sorted(root.rglob("*.html")):
         if (
@@ -32,7 +32,7 @@ def scan(folder, base, style="file", exclude=()):
             route = route[:-5] + ("/" if style == "directory" else "")
         url = base + quote(route)
         text = path.read_text(encoding="utf-8-sig")
-        report, title = inspect_markup(url, text, True)
+        report, texts = inspect_markup(url, text, True)
         codes = {item["code"]: 1 for item in report["findings"]}
         counts = report["counts"]
         if "missing_alt" in codes:
@@ -55,15 +55,30 @@ def scan(folder, base, style="file", exclude=()):
             codes["json_ld_type_review"] = counts["untyped_json_ld"]
         codes["_meta"] = dict(report["metadata"], url=url)
         issues[name] = codes
-        if title:
-            titles[" ".join(title.casefold().split())].append(name)
+        for key, text in texts.items():
+            if text:
+                shared[key, " ".join(text.casefold().split())].append(name)
     if not issues:
         raise ValueError("No HTML files")
-    for group in titles.values():
+    for (key, _), group in shared.items():
         if len(group) > 1:
             for name in group:
-                issues[name]["duplicate_title"] = len(group) - 1
+                issues[name]["duplicate_" + key] = len(group) - 1
+                issues[name]["_meta"].setdefault("shared", {})[key] = group[0]
     return issues
+
+
+def duplicates(pages, limit=20):
+    """Pages sharing a title, description or H1, whether or not this change caused it."""
+    groups = defaultdict(list)
+    for name, codes in pages.items():
+        for key, first in codes["_meta"].get("shared", {}).items():
+            groups[key, first].append(name)
+    ordered = sorted(groups.items(), key=lambda item: (-len(item[1]), item[0]))
+    return [
+        {"code": "duplicate_" + key, "files": names[:20], "count": len(names)}
+        for (key, _), names in ordered[:limit]
+    ]
 
 
 def compare(before, after):
@@ -106,7 +121,12 @@ def compare(before, after):
                 changes["regressions" if b > a else "improvements"].append(
                     {"file": path, "code": code, "before": a, "after": b}
                 )
-    return {"before_pages": len(before), "after_pages": len(after), **changes}
+    return {
+        "before_pages": len(before),
+        "after_pages": len(after),
+        **changes,
+        "duplicates": duplicates(after),
+    }
 
 
 def sitemap_issues(path, pages, base):
@@ -141,7 +161,19 @@ def sitemap_issues(path, pages, base):
                 yield {"file": name, "code": "sitemap_" + code}
 
 
+def _comparable(pages):
+    """Drop the duplicate group label. It names a sibling, not a property of the page."""
+    return {
+        name: {
+            **codes,
+            "_meta": {k: v for k, v in codes.get("_meta", {}).items() if k != "shared"},
+        }
+        for name, codes in pages.items()
+    }
+
+
 def impact(old, new):
+    old, new = _comparable(old), _comparable(new)
     changed = sorted(k for k in old.keys() | new.keys() if old.get(k) != new.get(k))
     fields = Counter()
     for k in changed:

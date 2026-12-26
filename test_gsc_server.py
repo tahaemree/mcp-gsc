@@ -49,9 +49,9 @@ def _make_service():
 
 
 def _is_freshness_query(body) -> bool:
-    """The last-10-days date query _settled_through sends."""
-    ten_days_ago = (datetime.now().date() - timedelta(days=10)).strftime("%Y-%m-%d")
-    return body.get("dimensions") == ["date"] and body.get("startDate") == ten_days_ago
+    """The date queries _settled_through sends: 10 days, then 90 for a quiet site."""
+    starts = {(datetime.now().date() - timedelta(days=n)).strftime("%Y-%m-%d") for n in (10, 90)}
+    return body.get("dimensions") == ["date"] and body.get("startDate") in starts and body.get("rowLimit") in (20, 100)
 
 
 def _routed_service(route, freshness=None):

@@ -1,3 +1,7 @@
+# Unreleased
+
+seo_health_report returns no_baseline for a property without an earlier period and still lists tasks. Comparisons stay null. Queries at positions >10 to 20 with 10 or more impressions become near_first_page candidates (low confidence under 100), so small sites get a starting point. Sites without recent impressions use the last settled day with data from the past 90 days. gsc-verify also flags new duplicate descriptions and H1 headings. Its duplicates field lists existing ones without failing the check. login names the exact file or consent problem, an expired login says which command to run, and doctor reports a missing login offline.
+
 # GSC Read Only 3.0.0
 
 Use preview_seo_change for a pre-edit review. It runs plan_page_fix with device evidence, checks optional HTML and looks for previous declines among the ten latest same-kind records. The host supplies source labels and estimated route count. Missing inputs stay unknown. Use detail=detailed for full evidence. The MCP never edits or publishes.

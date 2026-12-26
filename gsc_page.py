@@ -224,4 +224,11 @@ def inspect_markup(page_url, html, include_metadata=False):
             "images_without_alt": page.missing_alt,
         },
         "scope": "Supplied markup only. Verify headers, rendering, index intent and Google inspection separately.",
-    }, page.titles[0] if len(page.titles) == 1 else ""
+    }, {
+        key: values[0] if len(values) == 1 else ""
+        for key, values in [
+            ("title", page.titles),
+            ("description", page.descriptions),
+            ("h1", page.headings),
+        ]
+    }

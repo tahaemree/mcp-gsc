@@ -10,7 +10,7 @@ Google Search Console verilerini Claude veya Codex ile incelemek için yerel MCP
 4. `audit_page_html` ile önceki ve sonraki herkese açık HTML’yi kontrol et. Kod değişikliğini ajan kendi proje yetkileriyle yapar. İki statik derlemeyi `gsc-verify` ile karşılaştır.
 5. Yayından sonra `track_seo_experiment` ile kaydedilmiş deneyi ölç. Kayıt yoksa `measure_page_change` aracına gerçek yayın tarihini ver. Otomatik yayımlama veya zamanlanmış ölçüm yapılmaz.
 
-`freshness_unknown` güncelliğin doğrulanamadığını, `missing_totals` eksik dönem toplamını, `partial` boş, sınırlı veya farklı toplama düzeyindeki sonuçları belirtir. `reported` tüm sayfaların Google tarafından döndürüldüğü anlamına gelmez.
+`freshness_unknown` güncelliğin doğrulanamadığını, `missing_totals` eksik dönem toplamını, `no_baseline` karşılaştırılacak önceki dönemin olmadığını, `partial` boş, sınırlı veya farklı toplama düzeyindeki sonuçları belirtir. `reported` tüm sayfaların Google tarafından döndürüldüğü anlamına gelmez.
 
 [Örnek rapor ve değişiklik önizlemesi](examples/site-report.json) kurgusal verilerden üretildi. Kurulumdan sonra Google girişi olmadan `uv run --no-sync python scripts/demo.py` ile aynı raporu oluşturabilirsin.
 
@@ -46,7 +46,7 @@ uv sync --locked --no-dev --no-editable
 (Resolve-Path .\.venv\Scripts\gsc-readonly.exe).Path
 ```
 
-4. Açılan Google sayfasında doğru hesabı ve yalnızca Search Console okuma izni istendiğini kontrol et. Giriş terminalden başlatılır. Anahtarlar Windows Kimlik Bilgisi Yöneticisi’nde tutulur. Kasa kullanılamıyorsa giriş başarısız olur.
+4. Açılan Google sayfasında doğru hesabı ve yalnızca Search Console okuma izni istendiğini kontrol et. Giriş terminalden başlatılır. Anahtarlar Windows Kimlik Bilgisi Yöneticisi’nde tutulur. Kasa kullanılamıyorsa giriş başarısız olur. İzin ekranı test modundayken [giriş yedi gün geçerlidir](https://developers.google.com/identity/protocols/oauth2#expiration). Süre dolunca aynı `login` komutunu yeniden çalıştır.
 5. Aşağıdaki örnekte program yolunu son komutun çıktısıyla, site adresini kendi Search Console mülkünle değiştir. JSON içinde ters bölü yerine düz bölü kullanabilirsin.
 
 ### Claude
@@ -122,7 +122,7 @@ HTML kontrolü sayfa açmaz. `include_metadata=true` ile JSON-LD türleri, başl
 .\.venv\Scripts\gsc-verify.exe --base https://example.com/ --before C:\Builds\old --after C:\Builds\new
 ```
 
-`blog/index.html` dosyası `/blog/`, `haber.html` dosyası `/haber.html` olarak yorumlanır. Klasörler yalnızca herkese açık UTF-8 HTML içermelidir. Çıktıda yeni sorunlar, giderilen uyarılar ve kaldırılan sayfalar listelenir. Çıkış kodu 0 yeni uyarı yok, 1 inceleme gerekli, 2 girdi geçersiz anlamına gelir. Yönlendirmeleri ve kasıtlı değişiklikleri ayrıca değerlendir.
+`blog/index.html` dosyası `/blog/`, `haber.html` dosyası `/haber.html` olarak yorumlanır. Klasörler yalnızca herkese açık UTF-8 HTML içermelidir. Yinelenen başlık, açıklama ve H1’ler `duplicates` alanında ayrıca gösterilir. Çıktıda yeni sorunlar, giderilen uyarılar ve kaldırılan sayfalar listelenir. Çıkış kodu 0 yeni uyarı yok, 1 inceleme gerekli, 2 girdi geçersiz anlamına gelir. Yönlendirmeleri ve kasıtlı değişiklikleri ayrıca değerlendir.
 
 ### 1.x sürümünden geçiş
 
@@ -140,6 +140,10 @@ Fork klasöründe kaydedilmemiş değişiklik olmadığını kontrol et. `git fe
 [Tüm araçlar ve doğrulama komutları](README.md) · [Güvenlik modeli](SECURITY.md)
 
 ## Sürüm notları
+
+### Yayımlanmamış
+
+Önceki dönemi olmayan sitelerde seo_health_report `no_baseline` döner ve görevleri yine listeler; karşılaştırma alanları boş kalır. 10 ile 20 arasındaki sıralarda en az 10 gösterim alan sorgular near_first_page adayı olur (100 gösterimin altında güven düşüktür). Son günlerde gösterimi olmayan sitelerde, son 90 gün içinde verisi olan son kesinleşmiş gün kullanılır. gsc-verify yeni yinelenen açıklama ve H1 başlıklarını da işaretler; `duplicates` alanı mevcut olanları kontrolü başarısız saymadan listeler. Giriş hataları nedeni açıkça söyler, süresi dolan giriş hangi komutun çalıştırılacağını belirtir, doctor eksik girişi çevrimdışı bildirir.
 
 ### 3.0.0
 
