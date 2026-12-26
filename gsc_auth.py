@@ -151,8 +151,10 @@ class Session:
         self.path = path
         self.access = None
 
-    def service(self):
+    def access_copy(self, failed=None):
         with _lock:
+            if failed is not None and self.access and self.access.token == failed:
+                self.access = None
             if not self.access or not self.access.valid:
                 creds = _credentials(self.profile, self.path)
                 creds.refresh(Request())
@@ -163,7 +165,10 @@ class Session:
                         "Unexpected scope. Revoke old permissions and sign in again."
                     )
                 self.access = Credentials(creds.token, expiry=creds.expiry)
-            access = Credentials(self.access.token, expiry=self.access.expiry)
+            return Credentials(self.access.token, expiry=self.access.expiry)
+
+    def service(self):
+        access = self.access_copy()
         return build(
             "searchconsole",
             "v1",

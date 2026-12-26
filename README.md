@@ -1,5 +1,9 @@
 # GSC Read Only
 
+### 2.1.0
+
+The server reuses up to 12 settled report windows for 10 minutes in memory. Restart after account changes. Quota cooldown is shared, expired access is refreshed once on 401, and date lookup errors retain safe diagnostics. Docker includes both CLI commands. CI runs for main and PRs.
+
 ### 2.0.1
 
 Review noindex removal and lost schema types in gsc-verify. Missing tags and duplicate tags are distinct. Inspection failures are unknown. Confirmed click losses rank first. Updated indexing, weekly and content skills.
@@ -27,7 +31,7 @@ Run `uv run --no-sync python scripts/demo.py` after installation for a [fictiona
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git. Enable the [Search Console API](https://console.cloud.google.com/apis/library/searchconsole.googleapis.com) in your own project. Configure consent, add your test user if applicable and download a **Desktop app** OAuth client JSON from [Google Auth Platform](https://console.cloud.google.com/auth/clients). Keep it outside your checkout, in a folder accessible only to your account.
 
 ```powershell
-git clone --branch v2.0.1 https://github.com/tahaemree/mcp-gsc.git
+git clone --branch v2.1.0 https://github.com/tahaemree/mcp-gsc.git
 Set-Location mcp-gsc
 uv sync --locked --no-dev --no-editable
 .\.venv\Scripts\gsc-readonly.exe login --profile seo --client "C:\Private\client.json"

@@ -1,11 +1,15 @@
 name: Checks
 on:
   push:
-    branches: ['**']
+    branches: [main]
   pull_request:
   workflow_dispatch:
   schedule:
     - cron: "17 5 * * 1"
+
+concurrency:
+  group: checks-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -19,7 +23,10 @@ jobs:
         with:
           persist-credentials: false
       - run: docker build -t gsc-check .
-      - run: docker run --rm --network none gsc-check python -B -c "import gsc_server, gsc_verify"
+      - run: docker run --rm --network none gsc-check gsc-readonly --help
+      - run: docker run --rm --network none gsc-check gsc-verify --help
+      - run: docker run --rm -i --network none gsc-check python -B - < scripts/e2e_check.py
+      - run: bash -n scripts/build_mcpb.sh
   audit:
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -3,5 +3,9 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN python -m pip install --no-cache-dir --require-hashes --only-binary=:all: -r requirements.txt
 COPY gsc_server.py gsc_auth.py gsc_page.py gsc_verify.py gsc_opportunities.py gsc_experiments.py ./
+RUN printf '#!/bin/sh\nexec python -B -m gsc_verify "$@"\n' > /usr/local/bin/gsc-verify && \
+    printf '#!/bin/sh\nexec python -B -m gsc_server "$@"\n' > /usr/local/bin/gsc-readonly && \
+    chmod 755 /usr/local/bin/gsc-verify /usr/local/bin/gsc-readonly
+RUN cp gsc_*.py "$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
 USER 65532:65532
 CMD ["python", "-B", "gsc_server.py"]

@@ -61,3 +61,72 @@ class Regression(unittest.IsolatedAsyncioTestCase):
             )[0]["page"],
             "b",
         )
+
+    async def test_window_reuse(self):
+        import asyncio
+
+        m = _load_module()
+        api = _routed_service(workload, FRESH)
+        with patch.object(m, "get_gsc_service", return_value=api):
+            await m.seo_health_report(SITE)
+            await asyncio.gather(
+                m.find_content_decay(SITE),
+                m.find_keyword_cannibalization(SITE),
+                m.prioritize_pages(SITE),
+            )
+        self.assertEqual(api.searchanalytics().query.call_count, 8)
+        self.assertEqual(m._usage["window_hits"], 7)
+
+    async def test_date_error(self):
+        m = _load_module()
+        with (
+            patch.object(m, "get_gsc_service"),
+            patch.object(m, "_execute", side_effect=m.gsc_auth.AuthError("quota")),
+        ):
+            self.assertIn("quota", (await m.seo_health_report(SITE)).content[0].text)
+
+    def test_versions(self):
+        import json, tomllib
+
+        config = tomllib.loads(Path("pyproject.toml").read_text())
+        for path in [
+            "manifest.json",
+            ".cursor-plugin/plugin.json",
+            ".claude-plugin/plugin.json",
+        ]:
+            self.assertEqual(
+                json.loads(Path(path).read_text(encoding="utf8"))["version"],
+                config["project"]["version"],
+            )
+        self.assertEqual(
+            json.loads(Path("manifest.json").read_text(encoding="utf8"))["user_config"][
+                "data_state"
+            ]["default"],
+            "all",
+        )
+        for module in config["tool"]["setuptools"]["py-modules"]:
+            for path in ["scripts/build_mcpb.sh", "Dockerfile", ".dockerignore"]:
+                self.assertIn(module + ".py", Path(path).read_text())
+
+    async def test_refresh_once_and_quota_guard(self):
+        from unittest.mock import MagicMock
+        from google.oauth2.credentials import Credentials
+
+        m = _load_module()
+        req = MagicMock()
+        req.http.credentials = Credentials("old")
+        response = MagicMock(status=401)
+        req.execute.side_effect = [m.HttpError(response, b"{}"), {"ok": True}]
+        with patch.object(
+            m._session, "access_copy", return_value=Credentials("new")
+        ) as refresh:
+            self.assertTrue((await m._execute(req))["ok"])
+            refresh.assert_called_once_with("old")
+        response.status = 429
+        response.get.return_value = "60"
+        req.execute.side_effect = m.HttpError(response, b"{}")
+        with self.assertRaises(m.HttpError):
+            await m._execute(req)
+        with self.assertRaises(m.gsc_auth.AuthError):
+            await m._execute(req)
+        self.assertEqual(req.execute.call_count, 3)

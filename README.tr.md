@@ -1,4 +1,8 @@
-# GSC Read Only 2.0.1
+# GSC Read Only 2.1.0
+
+### 2.1.0
+
+Sonuçları kesinleşen en fazla 12 rapor penceresi 10 dakika bellekte tutulur. Hesap değiştirince sunucuyu yeniden başlatın. Kota beklemesi ortaktır. 401 durumunda erişim bir defa yenilenir. Tarih sorgusu hataları ayırt edilir. Docker iki CLI komutunu da içerir.
 
 ### 2.0.1
 
@@ -25,7 +29,7 @@ Google Search Console verilerini Claude veya Codex ile incelemek için yerel MCP
 3. Git ve [uv](https://docs.astral.sh/uv/getting-started/installation/) kuruluysa PowerShell’de aşağıdaki komutları çalıştır. Örnekteki dosya yolunu değiştir.
 
 ```powershell
-git clone --branch v2.0.1 https://github.com/tahaemree/mcp-gsc.git
+git clone --branch v2.1.0 https://github.com/tahaemree/mcp-gsc.git
 Set-Location mcp-gsc
 uv sync --locked --no-dev --no-editable
 .\.venv\Scripts\gsc-readonly.exe login --profile seo --client "C:\Ozel\client.json"
@@ -110,7 +114,7 @@ HTML kontrolü sayfa açmaz. `include_metadata=true` ile JSON-LD türleri, başl
 
 ### 1.x sürümünden geçiş
 
-Fork klasöründe kaydedilmemiş değişiklik olmadığını kontrol et. `git fetch origin --tags`, `git switch --detach v2.0.1`, ardından `uv sync --locked --no-dev --no-editable --reinstall-package gsc-readonly-mcp` çalıştır. Aynı profil ve program yolunu koruyarak MCP istemcisini yeniden başlat.
+Fork klasöründe kaydedilmemiş değişiklik olmadığını kontrol et. `git fetch origin --tags`, `git switch --detach v2.1.0`, ardından `uv sync --locked --no-dev --no-editable --reinstall-package gsc-readonly-mcp` çalıştır. Aynı profil ve program yolunu koruyarak MCP istemcisini yeniden başlat.
 
 ## Yetkiler ve sorun giderme
 

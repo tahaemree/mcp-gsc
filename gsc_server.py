@@ -1,5 +1,7 @@
 """Read-only Google Search Console MCP. Only the terminal can initiate login."""
 
+from collections import OrderedDict, Counter
+from weakref import WeakValueDictionary
 import argparse
 import asyncio
 from datetime import datetime, timedelta
@@ -46,6 +48,7 @@ def property_tool(fn):
     async def checked(site_url, *args, **kwargs):
         if site_url not in ALLOWED_SITES:
             return _tool_error("Property not permitted by GSC_ALLOWED_SITES.")
+        _usage["tool_calls"] += 1
         return await fn(site_url, *args, **kwargs)
 
     return mcp.tool(annotations=READ)(checked)
@@ -58,7 +61,7 @@ def _safe_error(error):
         return {
             401: "Sign in again using gsc-readonly login.",
             403: "Check property permissions and Search Console API access.",
-            429: "429 Google quota reached. Retry later.",
+            429: f"429 Google quota reached. Retry in {max(1, int(_cooldown - time.monotonic()) + 1)}s.",
         }.get(error.resp.status, "Google API request failed.")
     return "Request failed. Check Google credentials, property permissions and connectivity."
 
@@ -106,17 +109,47 @@ def _tool_error(message: str) -> CallToolResult:
 
 
 _quota = asyncio.Semaphore(6)
+_cooldown = 0.0
+_usage = Counter()
+_windows = OrderedDict()
+_locks = WeakValueDictionary()
+_date_errors = {}
+
+
+async def _final_window(service, site_url, body):
+    """Read-only 28-day windows scoped to this server's single auth session."""
+    key = (_session, site_url, json.dumps(body, sort_keys=True))
+    async with _locks.setdefault(key, asyncio.Lock()):
+        cached = _windows.get(key)
+        if cached and time.monotonic() - cached[0] < 600:
+            _windows.move_to_end(key)
+            _usage["window_hits"] += 1
+            return cached[1]
+        data = await _execute(service.searchanalytics().query(siteUrl=site_url, body=body))
+        _windows[key] = time.monotonic(), data
+        _windows.move_to_end(key)
+        if len(_windows) > 12:
+            _windows.popitem(last=False)
+        return data
+
 
 
 async def _execute(request):
     """Bound concurrent reads and isolate HTTP transports across threads."""
+    global _cooldown
+    refreshed = False
     credentials = getattr(getattr(request, "http", None), "credentials", None)
     for attempt in range(3):
         try:
             async with _quota:
+                while (wait := _cooldown - time.monotonic()) > 0:
+                    if wait > 8:
+                        raise gsc_auth.AuthError(f"429 quota cooldown. Retry in {int(wait)+1}s.")
+                    await asyncio.sleep(wait)
+                _usage["api_attempts"] += 1
                 if isinstance(credentials, google.auth.credentials.Credentials):
                     http = google_auth_httplib2.AuthorizedHttp(
-                        credentials, http=build_http()
+                        credentials, http=build_http(), max_refresh_attempts=0
                     )
                     try:
                         return await asyncio.to_thread(request.execute, http=http)
@@ -124,6 +157,14 @@ async def _execute(request):
                         http.close()
                 return await asyncio.to_thread(request.execute)
         except HttpError as error:
+            if error.resp.status == 401 and not refreshed and attempt < 2 and isinstance(credentials, google.auth.credentials.Credentials):
+                credentials = await asyncio.to_thread(_session.access_copy, credentials.token)
+                refreshed = True
+                continue
+            if error.resp.status == 429:
+                delay = str(error.resp.get("retry-after", "")).strip()
+                seconds = int(delay) if delay.isdecimal() and len(delay) <= 6 else 2**attempt
+                _cooldown = max(_cooldown, time.monotonic() + max(1, seconds))
             if attempt == 2 or error.resp.status not in (429, 500, 502, 503, 504):
                 raise
             retry = str(error.resp.get("retry-after", "")).strip()
@@ -192,6 +233,13 @@ async def _settled_through(service, site_url: str) -> Optional[str]:
         return await _load_freshness(service, site_url)
 
 
+async def _required_date(service, site_url):
+    date = await _settled_through(service, site_url)
+    if not date and site_url in _date_errors:
+        raise gsc_auth.AuthError(_date_errors[site_url])
+    return date
+
+
 async def _load_freshness(service, site_url):
     """Last day (YYYY-MM-DD) Google has finished processing for this property.
 
@@ -228,7 +276,9 @@ async def _load_freshness(service, site_url):
                 except (KeyError, IndexError, TypeError, ValueError):
                     continue
             settled = max(dates).isoformat() if dates else None
-    except Exception:
+        _date_errors.pop(site_url, None)
+    except Exception as exc:
+        _date_errors[site_url] = _safe_error(exc)
         settled = None
     _settled_cache[site_url] = (time.monotonic(), settled)
     return settled
@@ -1946,7 +1996,7 @@ async def diagnose_traffic_drop(site_url: str, days: int = 28, inspect_top: int 
         cap = 25000 if deep else 1000
         service = await asyncio.to_thread(get_gsc_service)
 
-        settled = await _settled_through(service, site_url)
+        settled = await _required_date(service, site_url)
         if settled:
             end = datetime.strptime(settled, "%Y-%m-%d").date()
         else:
@@ -2204,7 +2254,7 @@ async def prioritize_pages(site_url: str, limit: int = 10) -> str:
         return _tool_error("Use a limit between 1 and 50.")
     try:
         service = await asyncio.to_thread(get_gsc_service)
-        settled = await _settled_through(service, site_url)
+        settled = await _required_date(service, site_url)
         if not settled:
             return _tool_error("Cannot verify the last complete Google reporting day.")
         end = datetime.fromisoformat(settled).date()
@@ -2218,9 +2268,7 @@ async def prioritize_pages(site_url: str, limit: int = 10) -> str:
                 "dimensions": ["page"],
                 "rowLimit": 25000,
             }
-            response = await _execute(
-                service.searchanalytics().query(siteUrl=site_url, body=body)
-            )
+            response = await _final_window(service, site_url, body)
             pages = {r["keys"][0]: r for r in response.get("rows", [])}
             return {k: body[k] for k in ("startDate", "endDate")}, pages
 
@@ -2350,7 +2398,7 @@ async def plan_page_fix(
         return _tool_error("Use an absolute page URL within this web property.")
     try:
         service = await asyncio.to_thread(get_gsc_service)
-        settled = await _settled_through(service, site_url)
+        settled = await _required_date(service, site_url)
         if not settled:
             return _tool_error("No verified complete reporting date.")
         end = datetime.fromisoformat(settled).date()
@@ -2494,7 +2542,7 @@ async def measure_page_change(
         return _tool_error("Use a valid deployment date in YYYY-MM-DD format.")
     try:
         service = await asyncio.to_thread(get_gsc_service)
-        settled = await _settled_through(service, site_url)
+        settled = await _required_date(service, site_url)
         if not settled:
             return {"status": "freshness_unknown", "required_through": end.isoformat()}
         if settled < end.isoformat():
@@ -2624,7 +2672,7 @@ async def _web_windows(site_url, dimensions, count, limit, service=None, end=Non
         raise gsc_auth.AuthError("This analysis requires a website property.")
     service = service or await asyncio.to_thread(get_gsc_service)
     if end is None:
-        settled = await _settled_through(service, site_url)
+        settled = await _required_date(service, site_url)
         if not settled:
             raise gsc_auth.AuthError("No verified complete reporting date.")
         end = datetime.fromisoformat(settled).date()
@@ -2638,9 +2686,7 @@ async def _web_windows(site_url, dimensions, count, limit, service=None, end=Non
             "rowLimit": 25000,
             "dataState": "final",
         }
-        response = await _execute(
-            service.searchanalytics().query(siteUrl=site_url, body=body)
-        )
+        response = await _final_window(service, site_url, body)
         rows = response.get("rows") or []
         valid = [r for r in rows if gsc_page.page_in_property(site_url, r["keys"][-1])]
         return {
@@ -2751,7 +2797,7 @@ async def generate_seo_backlog(site_url: str, limit: int = 10) -> dict[str, Any]
         return _tool_error("Use a limit between 1 and 50.")
     try:
         service = await asyncio.to_thread(get_gsc_service)
-        date = await _settled_through(service, site_url)
+        date = await _required_date(service, site_url)
         if not date:
             return _tool_error("No verified complete reporting date.")
         return await _workload(
@@ -2793,7 +2839,7 @@ async def seo_health_report(
         return _tool_error("Choose a website property.")
     try:
         service = await asyncio.to_thread(get_gsc_service)
-        settled = await _settled_through(service, site_url)
+        settled = await _required_date(service, site_url)
         if not settled:
             return {
                 "status": "freshness_unknown",
