@@ -261,3 +261,30 @@ class Regression(unittest.IsolatedAsyncioTestCase):
         self.assertIn(
             "sort_by", tools["get_advanced_search_analytics"].inputSchema["properties"]
         )
+
+    def test_sitemap_and_impact(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "index.html"
+            path.write_text("<title>A</title>")
+            before = verify.scan(root, PAGE)
+            path.write_text(
+                '<title>B</title><meta name=robots content=noindex><link rel=canonical href="/else/">'
+            )
+            after = verify.scan(root, PAGE)
+            self.assertEqual(verify.impact(before, after)["affected_pages"], 1)
+            xml = root / "sitemap.xml"
+            xml.write_text(
+                f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>{PAGE}</loc></url><url><loc>{PAGE}deleted</loc></url></urlset>'
+            )
+            self.assertEqual(
+                {r["code"] for r in verify.sitemap_issues(xml, after, PAGE)},
+                {
+                    "sitemap_noindex",
+                    "sitemap_missing_file",
+                    "sitemap_canonical_differs",
+                },
+            )
+            xml.write_text("<!DOCTYPE urlset><urlset/>")
+            with self.assertRaises(ValueError):
+                list(verify.sitemap_issues(xml, after, PAGE))

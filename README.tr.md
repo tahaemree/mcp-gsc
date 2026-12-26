@@ -1,4 +1,19 @@
-# GSC Read Only 2.3.0
+# GSC Read Only 2.4.0
+
+### 2.4.0
+
+PR işinde iki statik derleme oluşturduktan sonra aşağıdaki adımı Python 3.11+ ve Bash ile çalıştırın. Üretimde incelenen commit kimliğini sabitleyin. CLI seçenekleri --sitemap ve --max-affected isteğe bağlıdır. Tek yerel UTF-8 urlset kullanılır. Etki sayısı SEO bulgularındaki ve üst veri özetlerindeki değişiklikleri kapsar. 1 inceleme, 2 girdi hatasıdır.
+
+```yaml
+- uses: tahaemree/mcp-gsc@v2.4.0
+  with:
+    base: https://example.org/
+    before: build-main
+    after: build-pr
+    sitemap: build-pr/sitemap.xml
+    max-affected: '25'
+```
+
 
 ### 2.3.0
 
@@ -37,7 +52,7 @@ Google Search Console verilerini Claude veya Codex ile incelemek için yerel MCP
 3. Git ve [uv](https://docs.astral.sh/uv/getting-started/installation/) kuruluysa PowerShell’de aşağıdaki komutları çalıştır. Örnekteki dosya yolunu değiştir.
 
 ```powershell
-git clone --branch v2.3.0 https://github.com/tahaemree/mcp-gsc.git
+git clone --branch v2.4.0 https://github.com/tahaemree/mcp-gsc.git
 Set-Location mcp-gsc
 uv sync --locked --no-dev --no-editable
 .\.venv\Scripts\gsc-readonly.exe login --profile seo --client "C:\Ozel\client.json"
@@ -122,7 +137,7 @@ HTML kontrolü sayfa açmaz. `include_metadata=true` ile JSON-LD türleri, başl
 
 ### 1.x sürümünden geçiş
 
-Fork klasöründe kaydedilmemiş değişiklik olmadığını kontrol et. `git fetch origin --tags`, `git switch --detach v2.3.0`, ardından `uv sync --locked --no-dev --no-editable --reinstall-package gsc-readonly-mcp` çalıştır. Aynı profil ve program yolunu koruyarak MCP istemcisini yeniden başlat.
+Fork klasöründe kaydedilmemiş değişiklik olmadığını kontrol et. `git fetch origin --tags`, `git switch --detach v2.4.0`, ardından `uv sync --locked --no-dev --no-editable --reinstall-package gsc-readonly-mcp` çalıştır. Aynı profil ve program yolunu koruyarak MCP istemcisini yeniden başlat.
 
 ## Yetkiler ve sorun giderme
 

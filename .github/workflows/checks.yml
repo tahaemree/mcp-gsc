@@ -27,6 +27,17 @@ jobs:
       - run: docker run --rm --network none gsc-check gsc-verify --help
       - run: docker run --rm -i --network none gsc-check python -B - < scripts/e2e_check.py
       - run: bash -n scripts/build_mcpb.sh
+      - run: |
+          mkdir old new
+          echo '<title>Demo</title>' | tee old/index.html new/index.html
+          echo '<urlset><url><loc>https://example.org/</loc></url></urlset>' > new/sitemap.xml
+      - uses: ./
+        with:
+          before: old
+          after: new
+          base: https://example.org/
+          sitemap: new/sitemap.xml
+          max-affected: '0'
   audit:
     runs-on: ubuntu-latest
     timeout-minutes: 5

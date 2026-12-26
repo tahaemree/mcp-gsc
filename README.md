@@ -1,5 +1,20 @@
 # GSC Read Only
 
+### 2.4.0
+
+In a pull_request job after producing two public builds, use the offline action below with Python 3.11+ and Bash. Pin a reviewed commit for production. CLI equivalents --sitemap and --max-affected are optional. Supply one matching UTF-8 urlset, no indexes or remote fetch. Impact counts changed SEO findings and metadata summaries, not every HTML change. Exit 1 requires review, 2 means invalid input.
+
+```yaml
+- uses: tahaemree/mcp-gsc@v2.4.0
+  with:
+    base: https://example.org/
+    before: build-main
+    after: build-pr
+    sitemap: build-pr/sitemap.xml
+    max-affected: '25'
+```
+
+
 ### 2.3.0
 
 MCP successes now return structured objects including no_data. Python functions retain legacy strings where applicable. Unmatched period metrics are null (missing_p1 or missing_p2). Try seo_health_report with page_prefix=https://example.com/tr/, countries=tur, devices=MOBILE and detail=compact or detailed. Scope also applies to generate_seo_backlog and prioritize_pages. doctor shows process counters (API attempts, window hits, tool calls), not billing.
@@ -39,7 +54,7 @@ Run `uv run --no-sync python scripts/demo.py` after installation for a [fictiona
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git. Enable the [Search Console API](https://console.cloud.google.com/apis/library/searchconsole.googleapis.com) in your own project. Configure consent, add your test user if applicable and download a **Desktop app** OAuth client JSON from [Google Auth Platform](https://console.cloud.google.com/auth/clients). Keep it outside your checkout, in a folder accessible only to your account.
 
 ```powershell
-git clone --branch v2.3.0 https://github.com/tahaemree/mcp-gsc.git
+git clone --branch v2.4.0 https://github.com/tahaemree/mcp-gsc.git
 Set-Location mcp-gsc
 uv sync --locked --no-dev --no-editable
 .\.venv\Scripts\gsc-readonly.exe login --profile seo --client "C:\Private\client.json"

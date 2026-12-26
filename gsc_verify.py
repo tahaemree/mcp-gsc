@@ -1,6 +1,8 @@
 """Compare two directories of public static HTML without sending page data to an agent."""
 
 import argparse
+from collections import Counter
+from xml.etree import ElementTree as ET
 import json
 from fnmatch import fnmatchcase
 import sys
@@ -51,7 +53,7 @@ def scan(folder, base, style="file", exclude=()):
                     codes[code] = counts[key]
         if "json_ld_type_review" in codes:
             codes["json_ld_type_review"] = counts["untyped_json_ld"]
-        codes["_meta"] = report["metadata"]
+        codes["_meta"] = dict(report["metadata"], url=url)
         issues[name] = codes
         if title:
             titles[" ".join(title.casefold().split())].append(name)
@@ -107,6 +109,53 @@ def compare(before, after):
     return {"before_pages": len(before), "after_pages": len(after), **changes}
 
 
+def sitemap_issues(path, pages, base):
+    """Check one UTF-8 urlset locally. Never resolve external resources."""
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 52428800:
+        raise ValueError
+    text = path.read_text(encoding="utf-8-sig")
+    if "<!DOCTYPE" in text or "\x00" in text:
+        raise ValueError
+    root = ET.fromstring(text)
+    if root.tag not in (
+        "urlset",
+        "{http://www.sitemaps.org/schemas/sitemap/0.9}urlset",
+    ):
+        raise ValueError
+    routes = {v["_meta"]["url"]: (k, v) for k, v in pages.items()}
+    if len(routes) != len(pages):
+        raise ValueError
+    entries = root.findall("{*}url")
+    if not entries or len(entries) > 50000:
+        raise ValueError
+    for i, node in enumerate(entries, 1):
+        url = (node.findtext("{*}loc") or "").strip()
+        if not url or not url.startswith(base):
+            raise ValueError
+        if url not in routes:
+            yield {"entry": i, "code": "sitemap_missing_file"}
+            continue
+        name, codes = routes[url]
+        for code in ("noindex", "canonical_differs", "multiple_canonicals"):
+            if code in codes:
+                yield {"file": name, "code": "sitemap_" + code}
+
+
+def impact(old, new):
+    changed = sorted(k for k in old.keys() | new.keys() if old.get(k) != new.get(k))
+    fields = Counter()
+    for k in changed:
+        a, b = old.get(k, {}).get("_meta", {}), new.get(k, {}).get("_meta", {})
+        fields.update(
+            f for f in a.keys() | b.keys() if f != "url" and a.get(f) != b.get(f)
+        )
+    return {
+        "affected_pages": len(changed),
+        "sample": changed[:20],
+        "metadata_changes": dict(sorted(fields.items())),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--before", type=Path, required=True)
@@ -120,7 +169,17 @@ def main():
     parser.add_argument(
         "--exclude", action="append", default=[], help="Relative file glob, repeatable"
     )
+    parser.add_argument(
+        "--sitemap", type=Path, help="Local UTF-8 urlset for the after build"
+    )
+    parser.add_argument(
+        "--max-affected",
+        type=int,
+        help="Fail review beyond this many changed SEO pages",
+    )
     args = parser.parse_args()
+    if args.max_affected is not None and args.max_affected < 0:
+        parser.error("Use a non-negative page count.")
     try:
         base = urlsplit(args.base)
         if (
@@ -134,12 +193,25 @@ def main():
             parser.error("Use a public HTTP(S) base URL ending in /.")
         if args.before.samefile(args.after):
             parser.error("Provide two different build directories.")
-        result = compare(
-            scan(args.before, args.base, args.url_style, args.exclude),
-            scan(args.after, args.base, args.url_style, args.exclude),
+        old, new = [
+            scan(p, args.base, args.url_style, args.exclude)
+            for p in (args.before, args.after)
+        ]
+        result = compare(old, new)
+        result["impact"] = impact(old, new)
+        if (
+            args.max_affected is not None
+            and result["impact"]["affected_pages"] > args.max_affected
+        ):
+            result["regressions"].append(
+                {"code": "impact_limit", "limit": args.max_affected}
+            )
+        if args.sitemap:
+            result["regressions"].extend(sitemap_issues(args.sitemap, new, args.base))
+    except (OSError, ValueError, AssertionError, ET.ParseError):
+        parser.error(
+            "Check UTF-8 build directories, unique routes and the optional local urlset."
         )
-    except (OSError, ValueError, AssertionError):
-        parser.error("Check that both directories contain readable UTF-8 HTML.")
     print(json.dumps(result))
     sys.exit(int(bool(result["regressions"])))
 

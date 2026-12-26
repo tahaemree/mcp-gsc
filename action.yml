@@ -1,0 +1,37 @@
+name: Review static SEO changes
+description: Compare two existing public HTML builds offline using Python 3.11+
+inputs:
+  before:
+    description: Baseline build directory
+    required: true
+  after:
+    description: Candidate build directory
+    required: true
+  base:
+    description: Public base URL with trailing slash
+    required: true
+  sitemap:
+    description: Optional candidate urlset
+    default: ''
+  max-affected:
+    description: Optional review threshold
+    default: ''
+  url-style:
+    description: file, strip-html or directory
+    default: file
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        BEFORE: ${{ inputs.before }}
+        AFTER: ${{ inputs.after }}
+        BASE: ${{ inputs.base }}
+        MAP: ${{ inputs.sitemap }}
+        MAX: ${{ inputs.max-affected }}
+        STYLE: ${{ inputs.url-style }}
+      run: |
+        args=(--before "$BEFORE" --after "$AFTER" --base "$BASE" --url-style "$STYLE")
+        if [[ -n "$MAP" ]]; then args+=(--sitemap "$MAP"); fi
+        if [[ -n "$MAX" ]]; then args+=(--max-affected "$MAX"); fi
+        python -B "$GITHUB_ACTION_PATH/gsc_verify.py" "${args[@]}"
