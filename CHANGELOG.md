@@ -1,3 +1,7 @@
+# GSC Read Only 2.0.1
+
+Review noindex removal and lost schema types in gsc-verify. Missing tags and duplicate tags are distinct. Inspection failures are unknown. Confirmed click losses rank first. Updated indexing, weekly and content skills.
+
 # GSC Read Only 2.0.0
 
 Start with seo_health_report for settled site metrics and prioritized tasks with explicit next calls. Optional inspect_top verifies up to three pages. plan_page_fix supports include_devices. diagnose_traffic_drop supports deep=true. Advanced analytics reuses first-page totals on subsequent pages.

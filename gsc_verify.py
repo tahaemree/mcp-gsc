@@ -44,7 +44,13 @@ def scan(folder, base, style="file", exclude=()):
             ("canonical", "multiple_canonicals"),
         ]:
             if code in codes:
-                codes[code] = max(1, counts[key])
+                if counts[key] == 0:
+                    del codes[code]
+                    codes[code.replace("_review", "_missing")] = 1
+                else:
+                    codes[code] = counts[key]
+        if "json_ld_type_review" in codes:
+            codes["json_ld_type_review"] = counts["untyped_json_ld"]
         codes["_meta"] = report["metadata"]
         issues[name] = codes
         if title:
@@ -66,6 +72,19 @@ def compare(before, after):
             changes["regressions"].append({"file": path, "code": "removed_page"})
             continue
         if old:
+            lost = set(old.get("_meta", {}).get("schema_types", [])) - set(
+                new.get("_meta", {}).get("schema_types", [])
+            )
+            if lost:
+                changes["regressions"].append(
+                    {
+                        "file": path,
+                        "code": "schema_types_removed",
+                        "types": sorted(lost),
+                    }
+                )
+            if "noindex" in old and "noindex" not in new:
+                changes["regressions"].append({"file": path, "code": "noindex_removed"})
             for key in ("resolved_canonical", "robots"):
                 if old.get("_meta", {}).get(key) != new.get("_meta", {}).get(key):
                     if key == "robots" and ("noindex" in old) != ("noindex" in new):
@@ -79,6 +98,8 @@ def compare(before, after):
                     )
         for code in sorted((old.keys() | new.keys()) - {"_meta"}):
             a, b = old.get(code, 0), new.get(code, 0)
+            if code == "noindex" and not b:
+                continue
             if a != b:
                 changes["regressions" if b > a else "improvements"].append(
                     {"file": path, "code": code, "before": a, "after": b}

@@ -187,7 +187,7 @@ def backlog(pages, queries, limit, capped):
                 add(
                     url,
                     "missing",
-                    1,
+                    2,
                     previous[url]["clicks"],
                     "Confirm by exact filter and inspect redirects and indexing.",
                     {
@@ -202,7 +202,7 @@ def backlog(pages, queries, limit, capped):
             add(
                 url,
                 "click_loss",
-                2,
+                1,
                 lost,
                 "Run plan_page_fix and verify query intent.",
                 {"lost_clicks": lost},
@@ -240,5 +240,9 @@ def backlog(pages, queries, limit, capped):
     )
     for t in selected:
         t.pop("weight")
-        t["action"] = "investigate" if t["priority"] == 1 else "verify_source"
+        t["action"] = (
+            "investigate"
+            if any(s["kind"] == "missing" for s in t["signals"])
+            else "verify_source"
+        )
     return selected

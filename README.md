@@ -1,5 +1,9 @@
 # GSC Read Only
 
+### 2.0.1
+
+Review noindex removal and lost schema types in gsc-verify. Missing tags and duplicate tags are distinct. Inspection failures are unknown. Confirmed click losses rank first. Updated indexing, weekly and content skills.
+
 [Kurulum ve kullanım rehberi Türkçe](README.tr.md) · [Security model](SECURITY.md) · [Changes](CHANGELOG.md)
 
 A local Google Search Console MCP server for prioritizing SEO work across selected properties. Independent fork of [AminForou/mcp-gsc](https://github.com/AminForou/mcp-gsc/tree/c14acf58e8e6cf7b825995ede92f95533864e50c), based on 0.6.0. This is a community project. The original MIT license is preserved.
@@ -23,7 +27,7 @@ Run `uv run --no-sync python scripts/demo.py` after installation for a [fictiona
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git. Enable the [Search Console API](https://console.cloud.google.com/apis/library/searchconsole.googleapis.com) in your own project. Configure consent, add your test user if applicable and download a **Desktop app** OAuth client JSON from [Google Auth Platform](https://console.cloud.google.com/auth/clients). Keep it outside your checkout, in a folder accessible only to your account.
 
 ```powershell
-git clone --branch v2.0.0 https://github.com/tahaemree/mcp-gsc.git
+git clone --branch v2.0.1 https://github.com/tahaemree/mcp-gsc.git
 Set-Location mcp-gsc
 uv sync --locked --no-dev --no-editable
 .\.venv\Scripts\gsc-readonly.exe login --profile seo --client "C:\Private\client.json"

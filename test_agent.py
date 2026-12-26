@@ -203,7 +203,7 @@ class TestBuild(unittest.TestCase):
             result = gsc_verify.compare(before, after)
             self.assertCountEqual(
                 [item["code"] for item in result["regressions"]],
-                ["duplicate_title", "duplicate_title", "canonical_differs"],
+                ["duplicate_title", "duplicate_title", "canonical_differs", "schema_types_removed"],
             )
             self.assertEqual(len(gsc_verify.compare(after, before)["improvements"]), 3)
             self.assertEqual(

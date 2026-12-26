@@ -1,12 +1,12 @@
 ---
 name: content-opportunities
 description: Find quick-win content optimization targets — high impressions, low CTR,
-  position 11-20. Use when asked for content ideas or optimization opportunities.
+  position 3-20. Use when asked for content ideas or optimization opportunities.
 ---
 
 # Content Opportunities
 
-Surface quick-win content optimization targets: pages or queries sitting in positions 11–20 with high impression volume but low CTR.
+Surface quick-win content optimization targets: pages or queries sitting in positions 3–20 with high impression volume but low CTR.
 
 ## Steps
 

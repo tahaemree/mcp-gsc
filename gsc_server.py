@@ -2431,7 +2431,9 @@ async def plan_page_fix(
             reasons.append("row_limit_reached")
         if any((w["visible_click_share"] or 0) < 0.5 for w in (before, after)):
             reasons.append("low_coverage")
-        if inspection and inspection.get("index_verdict") != "PASS":
+        if inspection is not None and not inspection.get("index_verdict"):
+            reasons.append("inspection_failed")
+        elif inspection and inspection.get("index_verdict") != "PASS":
             reasons.append("verify_indexing")
         if (
             inspection
@@ -2847,7 +2849,9 @@ async def seo_health_report(
             )
             for task, check in zip(selected, checks, strict=True):
                 task["inspection"] = check
-                if check.get("index_verdict") != "PASS":
+                if not check.get("index_verdict"):
+                    task["action"] = "inspection_failed"
+                elif check.get("index_verdict") != "PASS":
                     task["action"] = "verify_indexing"
         warnings = []
         for key in ("page_windows", "query_windows"):
