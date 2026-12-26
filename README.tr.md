@@ -1,4 +1,4 @@
-# GSC Read Only 1.0.0
+# GSC Read Only 1.1.0
 
 Google Search Console verilerini Claude veya Codex ile incelemek için yerel MCP sunucusu. [Orijinal projenin](https://github.com/AminForou/mcp-gsc) bağımsız bir fork’udur. Google tarafından yayımlanmamıştır.
 
@@ -9,7 +9,7 @@ Google Search Console verilerini Claude veya Codex ile incelemek için yerel MCP
 3. Git ve [uv](https://docs.astral.sh/uv/getting-started/installation/) kuruluysa PowerShell’de aşağıdaki komutları çalıştır. Örnekteki dosya yolunu değiştir.
 
 ```powershell
-git clone --branch v1.0.0 https://github.com/tahaemree/mcp-gsc.git
+git clone --branch v1.1.0 https://github.com/tahaemree/mcp-gsc.git
 Set-Location mcp-gsc
 uv sync --locked --no-dev --no-editable
 .\.venv\Scripts\gsc-readonly.exe login --profile seo --client "C:\Ozel\client.json"
@@ -61,6 +61,40 @@ GSC_DATA_STATE = "final"
 Örneğin tıklamalar 100’den 40’a düşerken gösterimler 1.000’den 1.100’e çıktıysa eski tıklama oranı ile 110 tıklama beklenirdi. Gösterim artışı 10 tıklama kazandırırken oran değişimi 70 tıklama kayba karşılık gelir. Toplam kayıp 60’tır. Başlığı değiştirmeden önce sorgu dağılımını, cihazları ve sıralamayı incele.
 
 Google’ın döndürmediği sayfalar kayıp sıralamasına girmez. Rapordaki `previous_only` ve `current_only` sayıları eşleşmeyen sayfaları gösterir. `row_limit_reached` doğruysa en az bir dönem satır sınırına ulaşmıştır. Son kesinleşmiş gün doğrulanamazsa araç tahmin yürütmez.
+
+## Codex ve Claude Code ile kodu düzeltme
+
+MCP veriyi sağlar. Kaynak dosyalarını, projeyi açtığın Codex veya Claude Code kendi düzenleme yetkisiyle değiştirir. Search Console’a yazma yetkisi gerekmez. Ajanın proje erişimi yoksa görev analizle sınırlı kalır.
+
+1. MCP’yi yapılandırdıktan sonra hedef web projesini aç. İstemci MCP istemlerini destekliyorsa `seo_fix` istemini çağır.
+2. İstersen bu fork’taki [seo-fix klasörünü](skills/seo-fix) hedef projenin [Codex](https://developers.openai.com/codex/skills/) için `.agents/skills/seo-fix/`, [Claude Code](https://code.claude.com/docs/en/skills) için `.claude/skills/seo-fix/` konumuna kopyala. Mevcut beceri dosyalarının üzerine yazma. Yeniden başlattıktan sonra sırasıyla `$seo-fix` veya `/seo-fix` kullan.
+3. Her iki istemcide de aşağıdaki görevi doğrudan verebilirsin. Örnek alan adını değiştir.
+
+> sc-domain:example.com için en fazla kayıp yaşayan sayfaları incele. Bu projeye ait ilk doğrulanabilir sorunu bul. Kaynak dosyasını düzelt, önceki ve sonraki HTML’yi karşılaştır, ortak şablondan etkilenen diğer sayfaları ve proje testlerini kontrol et. Değişiklikleri ve gerekçelerini göster. Yayına alma.
+
+### Ajanın kullanacağı araçlar
+
+| Araç | Sağladığı kanıt |
+|---|---|
+| `plan_page_fix` | Tam URL için iki 28 günlük dönem, sayfanın gerçek toplamları, sorguların kapsadığı tıklama payı ve ortak sorgulardaki en büyük beş kayıp |
+| `audit_page_html` | Verdiğin herkese açık HTML’de başlık, açıklama, H1, canonical, noindex, JSON-LD sözdizimi ve eksik alt öznitelikleri |
+| `measure_page_change` | Gerçek yayın gününü dışarıda bırakan 7, 14 veya 28 günlük iki dönem. Veri kesinleşmediyse `pending`, bir dönem eksikse `missing_data` |
+
+HTML kontrolü sayfa açmaz. İstemciye gizli veya kişisel içerik gönderme. HTTP başlıkları, JavaScript sonrası görünüm ve Google’ın seçtiği canonical ayrıca kontrol edilir. `noindex` ve başka bir URL’ye işaret eden canonical bilinçli olabilir.
+
+### Ortak şablon kontrolü
+
+İki farklı klasörde eski ve yeni statik derlemeyi sakla. Program yerel çalışır, Google’a veya modele sayfa göndermez.
+
+```powershell
+.\.venv\Scripts\gsc-verify.exe --base https://example.com/ --before C:\Builds\old --after C:\Builds\new
+```
+
+`blog/index.html` dosyası `/blog/`, `haber.html` dosyası `/haber.html` olarak yorumlanır. Klasörler yalnızca herkese açık UTF-8 HTML içermelidir. Çıktıda yeni sorunlar, giderilen uyarılar ve kaldırılan sayfalar listelenir. Çıkış kodu 0 yeni uyarı yok, 1 inceleme gerekli, 2 girdi geçersiz anlamına gelir. Yönlendirmeleri ve kasıtlı değişiklikleri ayrıca değerlendir.
+
+### 1.0.0’dan geçiş
+
+Fork klasöründe kaydedilmemiş değişiklik olmadığını kontrol et. `git fetch origin --tags`, `git switch --detach v1.1.0`, ardından `uv sync --locked --no-dev --no-editable --reinstall-package gsc-readonly-mcp` çalıştır. Aynı profil ve program yolunu koruyarak MCP istemcisini yeniden başlat.
 
 ## Yetkiler ve sorun giderme
 

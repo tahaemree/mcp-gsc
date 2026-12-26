@@ -4,14 +4,14 @@
 
 A local Google Search Console MCP server for prioritizing SEO work across selected properties. Independent fork of [AminForou/mcp-gsc](https://github.com/AminForou/mcp-gsc/tree/c14acf58e8e6cf7b825995ede92f95533864e50c), based on 0.6.0. This is a community project. The original MIT license is preserved.
 
-**1.0.0 is a breaking release.** Stdio only, exact property allowlist, read-only Google scope. No site or sitemap mutations, HTTP server, tool-triggered login, raw credentials in environment variables or automatic token migration. Original PyPI commands install upstream.
+**Migrating from upstream 0.6.0** Stdio only, exact property allowlist, read-only Google scope. No site or sitemap mutations, HTTP server, tool-triggered login, raw credentials in environment variables or automatic token migration. Original PyPI commands install upstream.
 
 ## Start on Windows
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git. Enable the [Search Console API](https://console.cloud.google.com/apis/library/searchconsole.googleapis.com) in your own project. Configure consent, add your test user if applicable and download a **Desktop app** OAuth client JSON from [Google Auth Platform](https://console.cloud.google.com/auth/clients). Keep it outside your checkout, in a folder accessible only to your account.
 
 ```powershell
-git clone --branch v1.0.0 https://github.com/tahaemree/mcp-gsc.git
+git clone --branch v1.1.0 https://github.com/tahaemree/mcp-gsc.git
 Set-Location mcp-gsc
 uv sync --locked --no-dev --no-editable
 .\.venv\Scripts\gsc-readonly.exe login --profile seo --client "C:\Private\client.json"
@@ -63,6 +63,18 @@ The split uses the previous CTR for changes in impressions and current impressio
 | Search and AI | `get_search_analytics`, `get_advanced_search_analytics`, `get_search_by_page_query`, `get_performance_overview`, `get_ai_performance` |
 | Indexing | `inspect_url_enhanced`, `batch_url_inspection`, `check_indexing_issues` |
 | Sitemaps | `get_sitemaps`, `list_sitemaps_enhanced`, `get_sitemap_details` |
+
+## Use with a coding agent
+
+Open the target project with a host that can edit its source. The `seo_fix` MCP prompt guides investigation, authorized edits and verification. You can also copy [skills/seo-fix](skills/seo-fix) into the target project's `.agents/skills/seo-fix/` for Codex or `.claude/skills/seo-fix/` for Claude Code. The editor controls writes and deployment. This MCP never modifies source, publishes or changes Google properties.
+
+- `plan_page_fix(site_url, page_url)` compares two settled 28-day windows using exact page filters. Four concurrent requests retrieve query rows and independent totals after freshness lookup. Each window samples up to 500 queries. Only matched queries can appear in the five largest losses. Check click coverage and missing rows.
+- `audit_page_html(site_url, page_url, html)` checks up to 500,000 characters of sanitized public HTML offline. It returns issue codes and checks, never the submitted markup. Look at the rendered page and HTTP headers separately. Review [title guidance](https://developers.google.com/search/docs/appearance/title-link), [canonical intent](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls) and [index directives](https://developers.google.com/search/docs/crawling-indexing/block-indexing) before changing shared templates.
+- `measure_page_change(site_url, page_url, deployed_on, days=28)` compares equal 7, 14 or 28 day windows around an actual deployment date (YYYY-MM-DD). The deployment day is excluded. Incomplete dates return `pending`. Missing rows return `missing_data`. CTR change uses percentage points and lower position is better. No causal inference.
+
+For static builds use `.venv/bin/gsc-verify --base https://example.com/ --before old --after new` (Windows uses `.venv\Scripts\gsc-verify.exe`). This offline command checks UTF-8 HTML in both public build directories, including new title collisions and removed files. It maps `blog/index.html` to `/blog/` and preserves other file extensions. Use rendered snapshots for dynamic routes. Exit 0 means no new warnings, 1 means review differences, 2 means invalid input. Review deliberate removals and redirects manually.
+
+When upgrading from 1.0.0, check out the new tag and run `uv sync --locked --no-dev --no-editable --reinstall-package gsc-readonly-mcp` before restarting the client.
 
 ## Verify and update
 

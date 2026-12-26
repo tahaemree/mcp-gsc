@@ -22,6 +22,8 @@ async def check():
         )
         async with stdio_client(params) as streams, ClientSession(*streams) as client:
             await client.initialize()
+            prompt = await client.get_prompt("seo_fix")
+            assert "plan_page_fix" in prompt.messages[0].content.text
             tools = (await client.list_tools()).tools
             assert all(t.annotations.readOnlyHint for t in tools)
             caps = await client.call_tool("get_capabilities", {})
@@ -32,7 +34,24 @@ async def check():
             ]:
                 result = await client.call_tool(name, args)
                 assert result.isError and "GSC_ALLOWED_SITES" in result.content[0].text
+            assert {"audit_page_html", "plan_page_fix", "measure_page_change"} <= {
+                t.name for t in tools
+            }
             print(f"{len(tools)} read-only tools. Unconfigured access denied.")
+        params.env["GSC_ALLOWED_SITES"] = "sc-domain:example.org"
+        async with stdio_client(params) as streams, ClientSession(*streams) as client:
+            await client.initialize()
+            audit = await client.call_tool(
+                "audit_page_html",
+                {
+                    "site_url": "sc-domain:example.org",
+                    "page_url": "https://example.org/",
+                    "html": "<title>Public</title><meta name=robots content=noindex>",
+                },
+            )
+            assert not audit.isError
+            assert "noindex" in {f["code"] for f in audit.structuredContent["findings"]}
+            print("Offline structured HTML inspection passed.")
 
 
 if __name__ == "__main__":

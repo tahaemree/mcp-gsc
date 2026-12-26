@@ -9,3 +9,7 @@ The server accepts stdio only. No site, sitemap or Google account changes are ex
 If a credential is exposed, stop clients, revoke the grant at Google or rotate the service account key, clear the local profile and review Google permissions before reconnecting. Logout alone does not invalidate existing tokens. Report concerns privately to the maintainer. Never post tokens, full API responses or client files in public issues.
 
 Review dependency updates before merging. CI checks lock consistency, hashed requirements, offline behavior and the [OSV database](https://osv.dev/). A clean result does not rule out unreported risks. The weekly schedule and Dependabot require repository features to be enabled.
+
+## Coding agents and local builds
+
+The MCP prompt and skill describe a workflow. They do not give a client file access. The host editor's permissions and user instructions apply. Never pass private HTML, cookies, unpublished drafts or repository secrets to a model. The offline HTML tool still receives its inputs through the MCP client. For private builds run gsc-verify locally on explicit trusted output directories. File names are included in its JSON report. No audit executes JavaScript or follows links.

@@ -1,0 +1,4 @@
+interface:
+  display_name: "SEO Fix"
+  short_description: "Check Search Console evidence and verify SEO code changes"
+  default_prompt: "Use $seo-fix to improve an authorized page in this project and verify the rendered HTML."

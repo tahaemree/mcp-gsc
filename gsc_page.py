@@ -1,0 +1,178 @@
+"""Offline checks for public rendered HTML. No URL fetching or filesystem access."""
+
+import json
+import re
+from html.parser import HTMLParser
+from urllib.parse import unquote, urljoin, urlsplit
+
+
+def page_in_property(site: str, url: str) -> bool:
+    try:
+        parsed = urlsplit(url)
+        # Dot segments can move a URL out of a configured path prefix.
+        path = unquote(parsed.path)
+        if any(part in {".", ".."} for part in path.split("/")) or "\\" in path:
+            return False
+        if parsed.port == 0:
+            return False
+        if (
+            parsed.scheme not in ("http", "https")
+            or not parsed.hostname
+            or parsed.username is not None
+            or "#" in url
+            or "\\" in url
+            or any(ch.isspace() for ch in url)
+        ):
+            return False
+        if site.startswith("sc-domain:"):
+            domain = site.removeprefix("sc-domain:").lower()
+            return parsed.hostname == domain or parsed.hostname.endswith("." + domain)
+        prefix = urlsplit(site)
+        return (
+            parsed.scheme == prefix.scheme
+            and parsed.netloc == prefix.netloc
+            and url.startswith(site)
+        )
+    except ValueError:
+        return False
+
+
+class _Page(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.titles = []
+        self.descriptions = []
+        self.canonicals = []
+        self.headings = []
+        self.noindex = False
+        self.missing_alt = 0
+        self.invalid_json = 0
+        self.capture = None
+        self.parts = []
+        self.base = None
+        self.svg_depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        a = {key: value or "" for key, value in attrs}
+        if tag == "meta":
+            name = a.get("name", "").lower()
+            content = a.get("content", "").strip()
+            if name == "description":
+                self.descriptions.append(content)
+            if name in {"robots", "googlebot"}:
+                self.noindex |= bool(
+                    {"noindex", "none"} & set(re.split(r"[,\s]+", content.lower()))
+                )
+        elif tag == "link" and "canonical" in a.get("rel", "").lower().split():
+            self.canonicals.append(a.get("href", "").strip())
+        elif tag == "base" and "href" in a and self.base is None:
+            self.base = a["href"]
+        elif tag == "img" and "alt" not in a:
+            self.missing_alt += 1
+        elif tag in ("title", "h1", "svg", "script"):
+            if tag in ("title", "h1") and not self.capture and not self.svg_depth:
+                self.capture = tag
+                self.parts = []
+            if tag == "script" and a.get("type", "").lower() == "application/ld+json":
+                self.capture = "script"
+                self.parts = []
+            if tag == "svg":
+                self.svg_depth = self.svg_depth + 1
+
+    def handle_data(self, data):
+        if self.capture and not self.svg_depth:
+            self.parts.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "svg":
+            self.svg_depth = max(0, self.svg_depth - 1)
+        if tag != self.capture:
+            return
+        text = "".join(self.parts).strip()
+        self.capture = None
+        if tag == "script":
+            try:
+                json.loads(text)
+            except (ValueError, RecursionError):
+                self.invalid_json += 1
+        elif tag == "title":
+            self.titles.append(text)
+        else:
+            self.headings.append(text)
+
+
+def inspect_markup(page_url, html):
+    page = _Page()
+    page.feed(html)
+    page.close()
+    findings = []
+
+    def add(code, action):
+        findings.append({"code": code, "check": action})
+
+    if page.noindex:
+        add(
+            "noindex",
+            "Confirm index intent with the owner before changing robots directives.",
+        )
+    if len(page.canonicals) > 1:
+        add(
+            "multiple_canonicals",
+            "Identify competing canonical emitters in templates and plugins.",
+        )
+    elif not page.canonicals or not page.canonicals[0]:
+        add(
+            "canonical_absent",
+            "Check HTTP Link headers and duplicate URLs before adding a canonical.",
+        )
+    else:
+        try:
+            canonical = urljoin(urljoin(page_url, page.base or ""), page.canonicals[0])
+        except ValueError:
+            canonical = None
+        if canonical != page_url:
+            add(
+                "canonical_differs",
+                "Check redirects and the preferred URL. Consolidation may be intentional.",
+            )
+    for key, values, advice in [
+        (
+            "title",
+            page.titles,
+            "Use one descriptive title consistent with visible content.",
+        ),
+        (
+            "description",
+            page.descriptions,
+            "Review the page-specific snippet description.",
+        ),
+        (
+            "h1",
+            page.headings,
+            "Check that the main visible heading clearly describes the page.",
+        ),
+    ]:
+        if len(values) != 1 or not values[0]:
+            add(key + "_review", advice)
+    if page.invalid_json:
+        add(
+            "invalid_json_ld",
+            "Repair JSON syntax and validate the rendered structured data.",
+        )
+    if page.missing_alt:
+        add(
+            "missing_alt",
+            "Describe informative images and use empty alt for decorative images.",
+        )
+    return {
+        "findings": findings,
+        "counts": {
+            "titles": len(page.titles),
+            "descriptions": len(page.descriptions),
+            "h1": len(page.headings),
+            "canonical": len(page.canonicals),
+            "invalid_json_ld": page.invalid_json,
+            "images_without_alt": page.missing_alt,
+        },
+        "scope": "Supplied markup only. Verify headers, rendering, index intent and Google inspection separately.",
+    }, page.titles[0] if len(page.titles) == 1 else ""

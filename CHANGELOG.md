@@ -1,3 +1,10 @@
+# GSC Read Only 1.1.0
+
+- Added plan_page_fix, audit_page_html, measure_page_change, the seo_fix MCP prompt and the seo-fix coding skill.
+- Added the offline gsc-verify command to compare static builds and identify template regressions.
+- Corrected inclusive reporting windows. A 28-day range now covers exactly 28 days.
+- Select top losses before building page reports. Preserve the full decline count and deterministic ordering.
+
 # GSC Read Only 1.0.0
 
 - Forked from AminForou/mcp-gsc 0.6.0. Use a new login and explicit properties.
