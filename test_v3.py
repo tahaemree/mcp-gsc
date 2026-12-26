@@ -130,3 +130,76 @@ class Regression(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(m.gsc_auth.AuthError):
             await m._execute(req)
         self.assertEqual(req.execute.call_count, 3)
+
+    def test_mix_noise_and_outlier(self):
+        def window(x, y):
+            return {
+                "totals": {"impressions": x + y},
+                "devices": [
+                    {"keys": [k], "impressions": n, "clicks": n * r}
+                    for k, n, r in [("d", x, 0.08), ("m", y, 0.02)]
+                ],
+            }
+
+        self.assertEqual(
+            opps.device_shift(window(1000, 1000), window(500, 1500)),
+            {"device_mix_pp": -1.5, "within_device_ctr_pp": 0},
+        )
+        for n in [1, 10]:
+            u = opps.uncertainty(
+                *[dict(clicks=i * n, impressions=1000 * n) for i in [10, 14]]
+            )
+            self.assertEqual(u["weak_signal"], n == 1)
+        self.assertFalse(
+            opps.quick_wins(
+                [
+                    dict(row(PAGE, c, str(i)), impressions=n)
+                    for i, (c, n) in enumerate([(3000, 10000)] + [(40, 1000)] * 3)
+                ],
+                10,
+            )
+        )
+
+    async def test_rest(self):
+        m = _load_module()
+
+        def route(b):
+            return {
+                "rows": [
+                    {
+                        "clicks": (500 if "dimensionFilterGroups" in b else 1000)
+                        + (0 if b["startDate"] == "2026-06-14" else 200)
+                    }
+                ]
+            }
+
+        with patch.object(
+            m, "get_gsc_service", return_value=_routed_service(route, FRESH)
+        ):
+            self.assertEqual(
+                (await m.measure_page_change(SITE, PAGE, "2026-06-21", 7))[
+                    "page_minus_rest_pp"
+                ],
+                40,
+            )
+
+    async def test_unexplained_loss(self):
+        m = _load_module()
+
+        def route(b):
+            old = b["startDate"] == "2026-05-04"
+            if b.get("dimensions"):
+                return {
+                    "rows": [
+                        row("a", 120 if old else 99),
+                        row("b" if old else "d", 80 if old else 1),
+                    ]
+                }
+            return {"rows": [{"clicks": 200 if old else 100, "impressions": 500}]}
+
+        with patch.object(
+            m, "get_gsc_service", return_value=_routed_service(route, FRESH)
+        ):
+            result = await m.plan_page_fix(SITE, PAGE)
+            self.assertEqual(result["explained_loss_share"], 0.21)
+            self.assertEqual(result["confidence"], "low")

@@ -1,5 +1,6 @@
 """Deterministic, descriptive heuristics over matched final web search rows."""
 
+from math import erfc, sqrt
 from collections import defaultdict
 from heapq import nsmallest
 
@@ -75,10 +76,21 @@ def quick_wins(rows, limit):
     for band, group in bands.items():
         if len(group) < 4:
             continue
-        clicks = sum(r["clicks"] for r in group)
-        impressions = sum(r["impressions"] for r in group)
-        for r in group:
-            other_ctr = (clicks - r["clicks"]) / (impressions - r["impressions"])
+
+        # Sort once per band, then exclude each candidate by rank in constant time.
+        def peers(metric):
+            values = sorted((metric(r), i) for i, r in enumerate(group))
+            n = len(values) - 1
+            result = [0.0] * len(group)
+            for rank, (_, i) in enumerate(values):
+                result[i] = (
+                    sum(values[k + (rank <= k)][0] for k in ((n - 1) // 2, n // 2)) / 2
+                )
+            return result
+
+        rates = peers(lambda r: r["clicks"] / r["impressions"])
+        positions = peers(lambda r: r["position"])
+        for r, other_ctr, position in zip(group, rates, positions, strict=True):
             gap = other_ctr * r["impressions"] - r["clicks"]
             if gap >= 1:
                 query, page = r["keys"]
@@ -91,6 +103,7 @@ def quick_wins(rows, limit):
                         "ctr": round(r["clicks"] / r["impressions"], 5),
                         "peer_ctr": round(other_ctr, 5),
                         "peer_count": len(group) - 1,
+                        "peer_median_position": round(position, 2),
                         "band_end": band,
                         "illustrative_gap_clicks": round(gap, 1),
                     }
@@ -246,3 +259,49 @@ def backlog(pages, queries, limit, capped):
             else "verify_source"
         )
     return selected
+
+
+def device_shift(before, after):
+    groups = [
+        {r["keys"][0]: r for r in w.get("devices", []) if r.get("impressions")}
+        for w in (before, after)
+    ]
+    a, b = groups
+    totals = [sum(r["impressions"] for r in g.values()) for g in groups]
+    if (
+        not a
+        or a.keys() != b.keys()
+        or any(
+            n != (w.get("totals") or {}).get("impressions")
+            for n, w in zip(totals, (before, after))
+        )
+    ):
+        return {"device_mix_incomplete": True}
+    mix = within = 0
+    for key in a:
+        x, y = a[key], b[key]
+        p, q = x["impressions"] / totals[0], y["impressions"] / totals[1]
+        r, s = x["clicks"] / x["impressions"], y["clicks"] / y["impressions"]
+        mix += 50 * (q - p) * (r + s)
+        within += 50 * (s - r) * (p + q)
+    return {"device_mix_pp": round(mix, 4), "within_device_ctr_pp": round(within, 4)}
+
+
+def uncertainty(a, b):
+    if not all(
+        r and r.get("impressions") and 0 <= r["clicks"] <= r["impressions"]
+        for r in (a, b)
+    ):
+        return None
+    x, y = a["impressions"], b["impressions"]
+    pooled = (a["clicks"] + b["clicks"]) / (x + y)
+    se = sqrt(pooled * (1 - pooled) * (1 / x + 1 / y))
+    z = (b["clicks"] / y - a["clicks"] / x) / se if se else 0
+    return {
+        "ctr_z_score": round(z, 4),
+        "ctr_p_value": round(erfc(abs(z) / sqrt(2)), 6),
+        "low_sample": min(a["clicks"], b["clicks"], x - a["clicks"], y - b["clicks"])
+        < 15,
+        "weak_signal": abs(z) < 1.96,
+        "assumption": "Independent impressions approximation. Descriptive only.",
+    }

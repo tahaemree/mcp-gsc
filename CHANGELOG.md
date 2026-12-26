@@ -1,3 +1,7 @@
+# GSC Read Only 2.2.0
+
+Quick wins compare peer medians. plan_page_fix(include_devices=true) separates traffic mix and within-device CTR. Gross matched losses divided by net loss can exceed 1 when gains offset losses. Health coverage compares visible clicks to property totals, which may aggregate differently. measure_page_change adds the rest-of-site estimate, missing sides, query coverage and an approximate two-proportion test. Repeated impressions, seasonality and concurrent changes prevent causal claims.
+
 # GSC Read Only 2.1.0
 
 The server reuses up to 12 settled report windows for 10 minutes in memory. Restart after account changes. Quota cooldown is shared, expired access is refreshed once on 401, and date lookup errors retain safe diagnostics. Docker includes both CLI commands. CI runs for main and PRs.

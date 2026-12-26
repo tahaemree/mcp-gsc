@@ -2489,6 +2489,16 @@ async def plan_page_fix(
             and inspection["google_canonical"] != page_url
         ):
             reasons.append("check_canonical")
+        explained = None
+        if a and b and a["clicks"] > b["clicks"]:
+            explained = sum(r["lost_clicks"] for r in losses)/(a["clicks"]-b["clicks"])
+            if explained < .5:
+                reasons.append("low_matched_loss_share")
+        shift = opps.device_shift(before,after) if include_devices else {}
+        if shift.get("device_mix_incomplete"):
+            reasons.append("device_mix_incomplete")
+        elif shift.get("device_mix_pp") and abs(shift["device_mix_pp"]) >= abs(shift["within_device_ctr_pp"]):
+            reasons.append("device_mix_shift")
         evidence = not reasons
         return {
             "page": page_url,
@@ -2497,6 +2507,8 @@ async def plan_page_fix(
             "confidence": "low"
             if reasons
             else ("high" if min(a["clicks"], b["clicks"]) >= 100 else "medium"),
+            **shift,
+            "explained_loss_share":explained,
             "evidence_limits": reasons,
             "inspection": inspection,
             "ready_for_edit": False,
@@ -2604,11 +2616,24 @@ async def measure_page_change(
             if None not in (page_change, site_change)
             else None,
         }
+        extra["ctr_uncertainty"] = opps.uncertainty(a,b)
+        if a and b and all(w.get("site") and w["site"]["clicks"]>=w["metrics"]["clicks"] for w in (before,after)):
+            rest=[]
+            for w in (before,after):
+                n=w["site"]["clicks"]
+                w["page_share_of_site"]=w["metrics"]["clicks"]/n if n else None
+                rest.append({"clicks":n-w["metrics"]["clicks"]})
+            change=growth(*rest)
+            extra["rest_of_site_click_change_pct"]=change
+            extra["page_minus_rest_pp"]=round(page_change-change,3) if None not in (change,page_change) else None
         if query_deltas:
             old, new = (
                 {r["keys"][0]: r["clicks"] for r in w.pop("queries")}
                 for w in (before, after)
             )
+            for w,rows,other in ((before,old,new),(after,new,old)):
+                total=(w["metrics"] or {}).get("clicks")
+                w["query_coverage"]={"row_limit_reached":len(rows)>=500,"clicks_share":sum(rows.values())/total if total else None,"unmatched":len(rows.keys()-other.keys())}
             extra["matched_query_deltas"] = [
                 {"query": q, "click_delta": new[q] - old[q]}
                 for q in sorted(
@@ -2617,7 +2642,7 @@ async def measure_page_change(
             ]
         return {
             **extra,
-            "status": "complete" if a and b else "missing_data",
+            "status": "complete" if a and b else "missing_before" if b else "missing_after" if a else "missing_data",
             "before": before,
             "after": after,
             "after_minus_before": delta,
@@ -2693,6 +2718,7 @@ async def _web_windows(site_url, dimensions, count, limit, service=None, end=Non
             "start": body["startDate"],
             "end": body["endDate"],
             "rows": len(valid),
+            "visible_clicks":sum(r["clicks"] for r in valid),
             "capped": len(rows) >= body["rowLimit"],
         }, valid
 
@@ -2901,6 +2927,11 @@ async def seo_health_report(
                     task["action"] = "verify_indexing"
         warnings = []
         for key in ("page_windows", "query_windows"):
+            for w,metrics in zip(workload[key][-2:],(a,b),strict=True):
+                share=w["visible_clicks"]/metrics["clicks"] if metrics["clicks"] else None
+                w["clicks_share"]=round(share,4) if share is not None else None
+                if share is not None and (share < .5 or share > 1.01):
+                    warnings.append({"dataset":key,"start":w["start"],"reason":"limited_or_different_aggregation"})
             for w in workload[key]:
                 if w["capped"] or not w["rows"]:
                     warnings.append(

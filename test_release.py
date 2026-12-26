@@ -27,7 +27,8 @@ class Release(unittest.IsolatedAsyncioTestCase):
             report = await mod.seo_health_report(SITE, inspect_top=1)
             check.assert_awaited_once_with(api, SITE, PAGE)
         self.assertEqual(api.searchanalytics().query.call_count, 8)
-        self.assertEqual(report["status"], "reported")
+        self.assertEqual(report["status"], "partial")
+        self.assertEqual(report["query_windows"][-1]["clicks_share"], 0.4762)
         self.assertEqual(report["click_delta"], 0)
         task = report["tasks"][0]
         self.assertEqual(task["action"], "verify_indexing")
