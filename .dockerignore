@@ -3,4 +3,5 @@
 !gsc_server.py
 !gsc_auth.py
 !gsc_page.py
+!gsc_verify.py
 !Dockerfile

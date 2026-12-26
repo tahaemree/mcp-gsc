@@ -7,6 +7,8 @@ from functools import wraps
 from heapq import nsmallest
 import json
 import logging
+import random
+import shutil
 import os
 import sys
 import time
@@ -101,27 +103,29 @@ def _tool_error(message: str) -> CallToolResult:
     )
 
 
+_quota = asyncio.Semaphore(6)
+
+
 async def _execute(request):
-    """Run a blocking googleapiclient request off the event loop.
-
-    google-api-python-client is synchronous, so calling ``.execute()`` directly
-    inside an async tool holds the event loop for the whole HTTPS round trip and
-    blocks every other in-flight tool call. ``asyncio.to_thread`` hands it to a
-    worker thread instead (the same mechanism the batch tools already use).
-
-    The batch helpers (``_inspect_single_url`` / ``_check_indexing_single_url``)
-    do NOT use this: they are synchronous functions already dispatched to worker
-    threads, each building its own service instance.
-
-    Tools run several of these at once against one service, and httplib2 connections
-    are not thread-safe (concurrent requests on a shared one fail with SSL errors).
-    Each call therefore gets its own connection, authorized with the same credentials.
-    """
+    """Bound concurrent reads and isolate HTTP transports across threads."""
     credentials = getattr(getattr(request, "http", None), "credentials", None)
-    if isinstance(credentials, google.auth.credentials.Credentials):
-        http = google_auth_httplib2.AuthorizedHttp(credentials, http=build_http())
-        return await asyncio.to_thread(request.execute, http=http)
-    return await asyncio.to_thread(request.execute)
+    for attempt in range(3):
+        try:
+            async with _quota:
+                if isinstance(credentials, google.auth.credentials.Credentials):
+                    http = google_auth_httplib2.AuthorizedHttp(credentials, http=build_http())
+                    try:
+                        return await asyncio.to_thread(request.execute, http=http)
+                    finally:
+                        http.close()
+                return await asyncio.to_thread(request.execute)
+        except HttpError as error:
+            if attempt == 2 or error.resp.status not in (429, 500, 502, 503, 504):
+                raise
+            retry = str(error.resp.get("retry-after", "")).strip()
+            if retry and (not retry.isdecimal() or int(retry) > 8):
+                raise
+            await asyncio.sleep(max(int(retry or 0), 2 ** attempt) + random.random() / 2)
 
 
 async def _query_with_total(service, site_url: str, request: dict):
@@ -176,7 +180,15 @@ FRESHNESS_TTL_SECONDS = 600
 _settled_cache: Dict[str, tuple] = {}
 
 
+_freshness_locks = {}
+
+
 async def _settled_through(service, site_url: str) -> Optional[str]:
+    async with _freshness_locks.setdefault(site_url, asyncio.Lock()):
+        return await _load_freshness(service, site_url)
+
+
+async def _load_freshness(service, site_url):
     """Last day (YYYY-MM-DD) Google has finished processing for this property.
 
     Google only fills ``metadata.firstIncompleteDate`` for date-grouped queries with
@@ -185,7 +197,7 @@ async def _settled_through(service, site_url: str) -> Optional[str]:
     returns is used instead. Cached per property; None if it cannot be determined.
     """
     cached = _settled_cache.get(site_url)
-    if cached and time.monotonic() - cached[0] < FRESHNESS_TTL_SECONDS:
+    if cached and time.monotonic() - cached[0] < (FRESHNESS_TTL_SECONDS if cached[1] else 30):
         return cached[1]
     today = datetime.now().date()
     body = {
@@ -213,7 +225,7 @@ async def _settled_through(service, site_url: str) -> Optional[str]:
                     continue
             settled = max(dates).isoformat() if dates else None
     except Exception:
-        return None
+        settled = None
     _settled_cache[site_url] = (time.monotonic(), settled)
     return settled
 
@@ -232,6 +244,9 @@ def _freshness(settled_through: Optional[str], data_state: str, end_date: str) -
         "data_state": data_state,
         "settled_through": settled_through,
         "window_includes_unsettled_days": unsettled,
+        **({"effective_end": min(end_date, settled_through),
+            "truncated_days": max(0, (datetime.fromisoformat(end_date) - datetime.fromisoformat(settled_through)).days)}
+           if data_state == "final" and settled_through else {}),
     }
 
 
@@ -425,13 +440,21 @@ def seo_fix() -> str:
     )
 
 
+def _credential_mode():
+    if _session.profile and _session.path:
+        return "conflict"
+    return "profile" if _session.profile else "service_account" if _session.path else "missing"
+
+
 @mcp.tool(annotations=READ)
 async def get_capabilities() -> str:
     """Show read-only tools and configuration status without contacting Google."""
     return json.dumps({
         "read_only": True, "transport": "stdio", "allowed_property_count": len(ALLOWED_SITES),
         "tools": [t.name for t in await mcp.list_tools()],
-        "prompt": "seo_fix",
+        "prompt": "seo_fix", "data_state": DATA_STATE,
+        "credential_source": _credential_mode(),
+        "verify_available": bool(shutil.which("gsc-verify")),
         "editing": "Requires the host agent's authorized project editor.",
         "next": "Call list_properties to check access." if ALLOWED_SITES else "Set GSC_ALLOWED_SITES.",
     })
@@ -459,6 +482,8 @@ async def list_properties() -> str:
         sites = [s for s in site_list.get("siteEntry", []) if s.get("siteUrl") in ALLOWED_SITES]
 
         if not sites:
+            if site_list.get("siteEntry"):
+                return _tool_error("No allowed properties match. Check sc-domain: and URL trailing slashes.")
             return "No Search Console properties found."
 
         return json.dumps({
@@ -518,7 +543,7 @@ async def get_search_analytics(site_url: str, days: int = 28, dimensions: str = 
             _settled_through(service, site_url),
         )
         
-        if not response.get("rows"):
+        if not response.get("rows") and not (total_response or {}).get("rows"):
             return f"No search analytics data found for {site_url} in the last {days} days."
 
         rows = []
@@ -543,7 +568,7 @@ async def get_search_analytics(site_url: str, days: int = 28, dimensions: str = 
             "row_count": len(rows),
             "freshness": _freshness(settled, DATA_STATE, request["endDate"]),
         }
-        coverage = _coverage(response["rows"], total_response, dimension_list)
+        coverage = _coverage(response.get("rows") or [], total_response, dimension_list)
         if coverage:
             result["coverage"] = coverage
         result["rows"] = rows
@@ -766,18 +791,11 @@ async def inspect_url_enhanced(site_url: str, page_url: str) -> str:
 _BATCH_INSPECTION_CONCURRENCY = 10
 
 
-def _inspect_single_url(site_url: str, page_url: str) -> Dict[str, Any]:
-    """Inspect one URL and shape the result into a row.
-
-    Builds its own Search Console service so it is safe to run in a worker thread —
-    google-api-python-client's underlying http transport is not thread-safe to share
-    across threads. Never raises: failures are returned as an ``error`` row so one bad
-    URL doesn't sink the whole batch.
-    """
+async def _inspect_single_url(service, site_url: str, page_url: str) -> Dict[str, Any]:
+    """Classify one inspection using its own HTTP connection.    """
     try:
-        service = get_gsc_service()
         request = {"inspectionUrl": page_url, "siteUrl": site_url}
-        response = service.urlInspection().index().inspect(body=request).execute()
+        response = await _execute(service.urlInspection().index().inspect(body=request))
 
         if not response or "inspectionResult" not in response:
             return {"url": page_url, "error": "No inspection data found"}
@@ -808,6 +826,19 @@ def _inspect_single_url(site_url: str, page_url: str) -> Dict[str, Any]:
         return {"url": page_url, "error": _safe_error(e)}
 
 
+async def _inspect_batch(service, site_url, urls, inspect):
+    unique = list(dict.fromkeys(urls))
+    semaphore = asyncio.Semaphore(_BATCH_INSPECTION_CONCURRENCY)
+
+    async def run(url):
+        async with semaphore:
+            return await inspect(service, site_url, url)
+
+    results = await asyncio.gather(*(run(url) for url in unique))
+    by_url = dict(zip(unique, results, strict=True))
+    return [by_url[url] for url in urls]
+
+
 @property_tool
 async def batch_url_inspection(site_url: str, urls: str) -> str:
     """
@@ -826,10 +857,6 @@ async def batch_url_inspection(site_url: str, urls: str) -> str:
     if guard:
         return guard
     try:
-        # Validate auth once up front. This also refreshes the OAuth token a single
-        # time so the concurrent workers below reuse it without racing on token refresh.
-        await asyncio.to_thread(get_gsc_service)
-
         # Parse URLs
         url_list = [url.strip() for url in urls.split('\n') if url.strip()]
 
@@ -839,18 +866,8 @@ async def batch_url_inspection(site_url: str, urls: str) -> str:
         if len(url_list) > 10:
             return _tool_error(f"Too many URLs provided ({len(url_list)}). Please limit to 10 URLs per batch to avoid API quota issues.")
 
-        # Inspect concurrently. The URL Inspection API is slow (especially on
-        # sc-domain:* properties); running 10 URLs sequentially blew past the MCP
-        # client's default 60s timeout (#31). google-api-python-client is blocking,
-        # so each call runs in a worker thread with its own service instance.
-        semaphore = asyncio.Semaphore(_BATCH_INSPECTION_CONCURRENCY)
-
-        async def _run(page_url: str) -> Dict[str, Any]:
-            async with semaphore:
-                return await asyncio.to_thread(_inspect_single_url, site_url, page_url)
-
-        # asyncio.gather preserves the order of url_list.
-        results = await asyncio.gather(*[_run(u) for u in url_list])
+        service = await asyncio.to_thread(get_gsc_service)
+        results = await _inspect_batch(service, site_url, url_list, _inspect_single_url)
 
         return json.dumps({
             "site_url": site_url,
@@ -861,14 +878,8 @@ async def batch_url_inspection(site_url: str, urls: str) -> str:
     except Exception as e:
         return _tool_error(f"Error performing batch inspection: {_safe_error(e)}")
 
-def _check_indexing_single_url(site_url: str, page_url: str) -> Dict[str, Optional[str]]:
-    """Inspect one URL and classify it into indexing-issue buckets.
-
-    Builds its own service so it is safe to run in a worker thread. Never raises:
-    failures are recorded under ``inspection_failed``, since a URL that could not be
-    inspected is not known to be unindexed. Returns one string (or None) per
-    category so the caller can aggregate results in input order.
-    """
+async def _check_indexing_single_url(service, site_url: str, page_url: str) -> Dict[str, Optional[str]]:
+    """Classify one inspection using its own HTTP connection.    """
     result: Dict[str, Optional[str]] = {
         "inspection_failed": None,
         "not_indexed": None,
@@ -878,9 +889,8 @@ def _check_indexing_single_url(site_url: str, page_url: str) -> Dict[str, Option
         "indexed": None,
     }
     try:
-        service = get_gsc_service()
         request = {"inspectionUrl": page_url, "siteUrl": site_url}
-        response = service.urlInspection().index().inspect(body=request).execute()
+        response = await _execute(service.urlInspection().index().inspect(body=request))
 
         if not response or "inspectionResult" not in response:
             result["inspection_failed"] = f"{page_url} - No inspection data found"
@@ -931,10 +941,6 @@ async def check_indexing_issues(site_url: str, urls: str) -> str:
     if guard:
         return guard
     try:
-        # Validate auth once up front (also refreshes the token so the concurrent
-        # workers below reuse it without racing on token refresh).
-        await asyncio.to_thread(get_gsc_service)
-
         # Parse URLs
         url_list = [url.strip() for url in urls.split('\n') if url.strip()]
 
@@ -944,16 +950,8 @@ async def check_indexing_issues(site_url: str, urls: str) -> str:
         if len(url_list) > 10:
             return _tool_error(f"Too many URLs provided ({len(url_list)}). Please limit to 10 URLs per batch to avoid API quota issues.")
 
-        # Inspect concurrently — same reasoning as batch_url_inspection (#31): the
-        # sequential loop timed out on sc-domain:* properties near the 10-URL cap.
-        semaphore = asyncio.Semaphore(_BATCH_INSPECTION_CONCURRENCY)
-
-        async def _run(page_url: str) -> Dict[str, Optional[str]]:
-            async with semaphore:
-                return await asyncio.to_thread(_check_indexing_single_url, site_url, page_url)
-
-        # asyncio.gather preserves url_list order.
-        per_url = await asyncio.gather(*[_run(u) for u in url_list])
+        service = await asyncio.to_thread(get_gsc_service)
+        per_url = await _inspect_batch(service, site_url, url_list, _check_indexing_single_url)
 
         # Aggregate the per-URL classifications by category, in input order.
         issues_summary = {
@@ -1028,7 +1026,7 @@ async def get_performance_overview(site_url: str, days: int = 28) -> str:
             "startDate": start_date.strftime("%Y-%m-%d"),
             "endDate": end_date.strftime("%Y-%m-%d"),
             "dimensions": ["date"],
-            "rowLimit": days + 1,  # start_date..end_date is inclusive: days + 1 dates
+            "rowLimit": days,
             "dataState": DATA_STATE
         }
         
@@ -1076,6 +1074,13 @@ async def get_performance_overview(site_url: str, days: int = 28) -> str:
         if isinstance(e, HttpError) and e.resp.status == 404:
             return _tool_error(_site_not_found_error(site_url))
         return _tool_error(f"Error retrieving performance overview: {_safe_error(e)}")
+
+def _valid_date(value):
+    try:
+        return datetime.strptime(value,"%Y-%m-%d").date().isoformat() == value
+    except ValueError:
+        return False
+
 
 @property_tool
 async def get_advanced_search_analytics(
@@ -1146,14 +1151,18 @@ async def get_advanced_search_analytics(
         if api_scope is None:
             return _tool_error(f"Unknown scope '{scope}'. Use 'overall' or 'generative_ai'.")
 
-        service = await asyncio.to_thread(get_gsc_service)
-        
+        if row_limit < 1 or start_row < 0 or not all(d.strip() for d in dimensions.split(",")):
+            return _tool_error("Use positive row_limit, non-negative start_row and non-empty dimensions.")
+        if any(d and not _valid_date(d) for d in (start_date, end_date)):
+            return _tool_error("Use YYYY-MM-DD dates.")
         # Calculate date range if not provided
         if not end_date:
             end_date = datetime.now().date().strftime("%Y-%m-%d")
         if not start_date:
             start_date = (datetime.strptime(end_date, "%Y-%m-%d").date() - timedelta(days=27)).strftime("%Y-%m-%d")
         
+        if start_date > end_date:
+            return _tool_error("Invalid date range.")
         # Resolve and validate data_state (per-call override or fall back to global setting)
         resolved_data_state = (data_state or DATA_STATE).lower().strip()
         if resolved_data_state not in ("all", "final"):
@@ -1193,10 +1202,10 @@ async def get_advanced_search_analytics(
             if not isinstance(filter_list, list) or len(filter_list) == 0:
                 return _tool_error("Invalid filters value. Expected a non-empty JSON array of filter objects.")
             for f in filter_list:
-                if not all(k in f for k in ("dimension", "operator", "expression")):
+                if not isinstance(f, dict) or not all(isinstance(f.get(k), str) and f[k] for k in ("dimension", "operator", "expression")):
                     return _tool_error(
                         "Each filter object must have 'dimension', 'operator', and 'expression' keys. "
-                        f"Invalid filter: {f}"
+
                     )
             active_filters = filter_list
         elif filter_dimension and filter_expression:
@@ -1222,12 +1231,13 @@ async def get_advanced_search_analytics(
             if date_note:
                 notes.append(date_note)
         
+        service = await asyncio.to_thread(get_gsc_service)
         (response, total_response), settled = await asyncio.gather(
             _query_with_total(service, site_url, request),
             _settled_through(service, site_url),
         )
         
-        if not response.get("rows"):
+        if not response.get("rows") and not (total_response or {}).get("rows"):
             no_data_msg = (
                 f"No search analytics data found for {site_url} with the specified parameters.\n\n"
                 f"Parameters used:\n"
@@ -1290,7 +1300,7 @@ async def get_advanced_search_analytics(
             result["filter_lists"] = filter_lists
         if notes:
             result["notes"] = notes
-        coverage = _coverage(response["rows"], total_response, dimension_list)
+        coverage = _coverage(response.get("rows") or [], total_response, dimension_list)
         if coverage:
             result["coverage"] = coverage
         result["rows"] = rows
@@ -1375,6 +1385,8 @@ async def compare_search_periods(
             if error:
                 return _tool_error(error)
 
+        if not all(_valid_date(d) for d in (period1_start, period1_end, period2_start, period2_end)) or period1_start > period1_end or period2_start > period2_end:
+            return _tool_error("Choose valid ordered YYYY-MM-DD ranges.")
         service = await asyncio.to_thread(get_gsc_service)
         
         def period_request(start, end):
@@ -1488,6 +1500,10 @@ async def compare_search_periods(
         period1_freshness = _freshness(settled, DATA_STATE, period1_end)
         period2_freshness = _freshness(settled, DATA_STATE, period2_end)
         warnings = []
+        if datetime.fromisoformat(period1_end)-datetime.fromisoformat(period1_start) != datetime.fromisoformat(period2_end)-datetime.fromisoformat(period2_start):
+            warnings.append("Unequal period lengths. Compare per-day rates before making decisions.")
+        if any(f.get("truncated_days") for f in (period1_freshness, period2_freshness)):
+            warnings.append("Final data ends before the requested period. Check effective_end.")
         p1_unsettled = period1_freshness["window_includes_unsettled_days"]
         p2_unsettled = period2_freshness["window_includes_unsettled_days"]
         if p1_unsettled != p2_unsettled and None not in (p1_unsettled, p2_unsettled):
@@ -1833,6 +1849,8 @@ def _step_down(daily: List[Dict[str, Any]], window: int = 7) -> Optional[Dict[st
         return None
     best = None
     for i in range(window, len(daily) - window + 1):
+        if (datetime.fromisoformat(daily[i+window-1]["date"]) - datetime.fromisoformat(daily[i-window]["date"])).days != 2*window-1:
+            continue
         before = sum(d["clicks"] for d in daily[i - window:i]) / window
         after = sum(d["clicks"] for d in daily[i:i + window]) / window
         if before > after and (best is None or before - after > best[1] - best[2]):
@@ -1853,7 +1871,7 @@ def _losers(current_rows, previous_rows, limit: int) -> List[Dict[str, Any]]:
     current = {r["keys"][0]: r for r in current_rows}
     previous = {r["keys"][0]: r for r in previous_rows}
     losses = []
-    for key in set(current) | set(previous):
+    for key in sorted(current.keys() & previous.keys()):
         cur = current.get(key, {})
         prev = previous.get(key, {})
         diff = cur.get("clicks", 0) - prev.get("clicks", 0)
@@ -1898,7 +1916,7 @@ async def diagnose_traffic_drop(site_url: str, days: int = 28, inspect_top: int 
         if settled:
             end = datetime.strptime(settled, "%Y-%m-%d").date()
         else:
-            end = datetime.now().date() - timedelta(days=3)
+            return _tool_error("Cannot verify the last complete reporting day.")
         cur_start = end - timedelta(days=days - 1)
         prev_end = cur_start - timedelta(days=1)
         prev_start = prev_end - timedelta(days=days - 1)
@@ -1936,6 +1954,8 @@ async def diagnose_traffic_drop(site_url: str, days: int = 28, inspect_top: int 
                 "position": _round_position(row),
             }
 
+        if not cur_total.get("rows") or not prev_total.get("rows"):
+            return _tool_error("One period has no reported totals. Change is unknown.")
         cur, prev = totals(cur_total), totals(prev_total)
 
         def pct(a, b):
@@ -1957,7 +1977,7 @@ async def diagnose_traffic_drop(site_url: str, days: int = 28, inspect_top: int 
 
             async def inspect(url):
                 async with semaphore:
-                    return await asyncio.to_thread(_inspect_single_url, site_url, url)
+                    return await _inspect_single_url(service, site_url, url)
 
             index_check = list(await asyncio.gather(*[inspect(u) for u in to_inspect]))
 
@@ -1978,6 +1998,15 @@ async def diagnose_traffic_drop(site_url: str, days: int = 28, inspect_top: int 
             },
             "freshness": _freshness(settled, DATA_STATE, fmt(end)),
             "step_down": _step_down(daily),
+            "rows_capped": any(len(r.get("rows") or []) >= 1000 for r in (cur_pages,prev_pages,cur_queries,prev_queries)),
+            "unmatched_previous": {
+                kind: len({r["keys"][0] for r in old.get("rows") or []} - {r["keys"][0] for r in new.get("rows") or []})
+                for kind, old, new in (("pages",prev_pages,cur_pages),("queries",prev_queries,cur_queries))
+            },
+            "previous_coverage": {
+                "pages": _coverage(prev_pages.get("rows") or [], prev_total, ["page"]),
+                "queries": _coverage(prev_queries.get("rows") or [], prev_total, ["query"]),
+            },
             "top_losing_pages": losing_pages,
             "top_losing_queries": losing_queries,
             "coverage": {

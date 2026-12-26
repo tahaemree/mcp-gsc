@@ -1,6 +1,6 @@
 [project]
 name = "gsc-readonly-mcp"
-version = "1.1.0"
+version = "1.2.0"
 description = "Local, property-scoped, read-only Google Search Console MCP server"
 readme = "README.md"
 requires-python = ">=3.11"

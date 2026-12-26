@@ -11,7 +11,7 @@ A local Google Search Console MCP server for prioritizing SEO work across select
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git. Enable the [Search Console API](https://console.cloud.google.com/apis/library/searchconsole.googleapis.com) in your own project. Configure consent, add your test user if applicable and download a **Desktop app** OAuth client JSON from [Google Auth Platform](https://console.cloud.google.com/auth/clients). Keep it outside your checkout, in a folder accessible only to your account.
 
 ```powershell
-git clone --branch v1.1.0 https://github.com/tahaemree/mcp-gsc.git
+git clone --branch v1.2.0 https://github.com/tahaemree/mcp-gsc.git
 Set-Location mcp-gsc
 uv sync --locked --no-dev --no-editable
 .\.venv\Scripts\gsc-readonly.exe login --profile seo --client "C:\Private\client.json"
@@ -88,3 +88,9 @@ uv run --no-sync python scripts/audit_lock.py
 The first two checks use fixtures and an unconfigured stdio subprocess. The audit sends only locked package names and versions to OSV. For an optional live check set the documented environment variables and run `uv run --no-sync python scripts/live_check.py`. It reads properties and prints only the permitted count.
 
 After reviewing dependency changes, use `uv lock --upgrade`, then `uv export --locked --no-dev --no-emit-project --no-header -o requirements.txt`. Repeat the checks and review both files together. CI runs on pushes, pull requests and weekly. To use Docker mount a restricted service account file read-only at runtime, set the path and allowlist and use interactive stdin without a TTY or exposed port. The optional bundle script requires a trusted local mcpb CLI and a pre-existing vault profile.
+
+## Release notes
+
+### 1.2.0
+
+Matched-only loss ranking, both periods of coverage, calendar gap checks and final-date truncation. Concurrent freshness calls share one request. Failed lookups cool down for 30 seconds. Reads use six slots and at most two transient retries. Batches preserve order and inspect each unique URL once.

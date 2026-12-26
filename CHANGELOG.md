@@ -1,3 +1,7 @@
+# GSC Read Only 1.2.0
+
+Matched-only loss ranking, both periods of coverage, calendar gap checks and final-date truncation. Concurrent freshness calls share one request. Failed lookups cool down for 30 seconds. Reads use six slots and at most two transient retries. Batches preserve order and inspect each unique URL once.
+
 # GSC Read Only 1.1.0
 
 - Added plan_page_fix, audit_page_html, measure_page_change, the seo_fix MCP prompt and the seo-fix coding skill.

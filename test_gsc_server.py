@@ -544,7 +544,7 @@ class TestGetPerformanceOverview(unittest.IsolatedAsyncioTestCase):
         with patch("gsc_server.get_gsc_service", return_value=_routed_service(route)):
             await mod.get_performance_overview("https://example.com/", days=28)
         trend = next(b for b in bodies if b.get("dimensions") == ["date"] and not _is_freshness_query(b))
-        self.assertEqual(trend["rowLimit"], 29)
+        self.assertEqual(trend["rowLimit"], 28)
 
 
 # ---------------------------------------------------------------------------
@@ -1116,7 +1116,7 @@ class TestFreshness(unittest.IsolatedAsyncioTestCase):
 
     async def test_compare_has_no_warning_when_both_periods_are_settled(self):
         mod = _load_module()
-        data = await self._compare(mod, "2026-04-20", "2026-03-28")
+        data = await self._compare(mod, "2026-04-20", "2026-03-20")
         self.assertEqual(data["warnings"], [])
 
 
@@ -1159,7 +1159,7 @@ class TestDiagnoseTrafficDrop(unittest.IsolatedAsyncioTestCase):
         service = _routed_service(route, freshness={"metadata": {"firstIncompleteDate": fmt(today - timedelta(days=2))}})
         inspected = []
 
-        def fake_inspect(site_url, url):
+        async def fake_inspect(service, site_url, url):
             inspected.append(url)
             return {"url": url, "index_verdict": "PASS"}
 
@@ -1177,11 +1177,11 @@ class TestDiagnoseTrafficDrop(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["step_down"]["change_pct"], -60.0)
         self.assertEqual(
             [p["key"] for p in data["top_losing_pages"]],
-            ["https://example.com/a", "https://example.com/c"],
+            ["https://example.com/a"],
         )
         self.assertEqual(data["top_losing_pages"][0]["click_diff"], -70)
-        self.assertEqual(inspected, ["https://example.com/a", "https://example.com/c"])
-        self.assertEqual(len(data["index_check"]), 2)
+        self.assertEqual(inspected, ["https://example.com/a"])
+        self.assertEqual(len(data["index_check"]), 1)
         self.assertEqual(data["coverage"]["pages"]["total_clicks"], 100)
 
     async def test_failure_is_an_error(self):
@@ -1535,6 +1535,7 @@ class TestPlatformProperties(unittest.IsolatedAsyncioTestCase):
         service = _routed_service(lambda body: {"rows": [
             {"keys": ["https://youtube.com/watch?v=1"], "clicks": 5, "impressions": 50, "position": 4.0}
         ]} if body.get("dimensions") else {"rows": [{"clicks": 5, "impressions": 50, "position": 4.0}]})
+        mod._settled_cache[PLATFORM] = (time.monotonic(), "2026-06-01")
         with patch("gsc_server.get_gsc_service", return_value=service), \
              patch("gsc_server._inspect_single_url") as inspect:
             data = json.loads(await mod.diagnose_traffic_drop(PLATFORM))
