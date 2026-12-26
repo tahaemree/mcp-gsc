@@ -151,3 +151,94 @@ def links(rows, target, excluded, limit):
         found,
         key=lambda x: (-x["shared_query_count"], -x["overlap_weight"], x["source"]),
     )
+
+
+def backlog(pages, queries, limit, capped):
+    """One task per page. Keep observed losses separate from unconfirmed and modeled changes."""
+    previous, current = ({r["keys"][0]: r for r in period} for period in pages[-2:])
+    tasks = {}
+
+    def add(url, kind, priority, weight, check, metrics):
+        task = tasks.setdefault(
+            url,
+            {
+                "page": url,
+                "priority": priority,
+                "weight": weight,
+                "signals": [],
+                "verify": [
+                    "Map the exact route to source",
+                    "Check intent, render and compare sibling routes",
+                    "Record actual deployment date",
+                ],
+            },
+        )
+        if (priority, -weight) < (task["priority"], -task["weight"]):
+            task.update(priority=priority, weight=weight)
+        task["signals"].append({"kind": kind, "check": check, "evidence": metrics})
+
+    if not capped:
+        for url in nsmallest(
+            limit,
+            previous.keys() - current.keys(),
+            key=lambda u: (-previous[u]["clicks"], u),
+        ):
+            if previous[url]["clicks"] > 0:
+                add(
+                    url,
+                    "missing",
+                    1,
+                    previous[url]["clicks"],
+                    "Confirm by exact filter and inspect redirects and indexing.",
+                    {
+                        "previous_clicks": previous[url]["clicks"],
+                        "current_clicks": None,
+                    },
+                )
+    for url in previous.keys() & current.keys():
+        a, b = previous[url], current[url]
+        lost = a["clicks"] - b["clicks"]
+        if lost > 0:
+            add(
+                url,
+                "click_loss",
+                2,
+                lost,
+                "Run plan_page_fix and verify query intent.",
+                {"lost_clicks": lost},
+            )
+    for item in decay(pages, limit):
+        add(
+            item["page"],
+            "decay",
+            2,
+            item["lost_clicks"],
+            "Review content age and seasonality.",
+            item,
+        )
+    for item in overlaps(*queries, limit):
+        if item["leader_changed"]:
+            add(
+                item["pages"][0],
+                "overlap",
+                3,
+                min(item["impressions"]),
+                "Compare intents and canonical targets on both pages.",
+                item,
+            )
+    for item in quick_wins(queries[-1], limit):
+        add(
+            item["page"],
+            "ctr_gap",
+            4,
+            item["illustrative_gap_clicks"],
+            "Review snippet and device mix before changing titles.",
+            item,
+        )
+    selected = nsmallest(
+        limit, tasks.values(), key=lambda t: (t["priority"], -t["weight"], t["page"])
+    )
+    for t in selected:
+        t.pop("weight")
+        t["action"] = "investigate" if t["priority"] == 1 else "verify_source"
+    return selected

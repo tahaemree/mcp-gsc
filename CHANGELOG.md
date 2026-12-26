@@ -1,3 +1,7 @@
+# GSC Read Only 1.5.0
+
+generate_seo_backlog groups five settled queries into a single list per property. Priorities are unconfirmed disappearances, observed losses, query overlap, then illustrative CTR gaps. Use a separate private absolute GSC_EXPERIMENTS_DIR per project in both terminal and host. Set GSC_ALLOWED_SITES in the terminal, then run `gsc-readonly record --id seo-01 --site sc-domain:example.com --page https://example.com/a/ --deployed-on 2026-06-01` only after publication. Call track_seo_experiment with site_url and experiment_id. Records contain the ID, property, public URL and date. No raw metrics, credentials or source are saved. Remove the individual JSON to forget it.
+
 # GSC Read Only 1.4.0
 
 Use find_keyword_cannibalization for overlap and leader changes (20 impressions per competing URL), find_quick_wins for CTR gaps at positions 3–5, >5–10, >10–15 and >15–20 (100 impressions and three peers), find_content_decay for consecutive losses over three complete 28-day windows, and find_internal_link_opportunities with page_url and newline-separated existing_sources. These are candidates, not automatic edits. Each window is capped at 25,000 returned rows.

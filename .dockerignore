@@ -5,4 +5,5 @@
 !gsc_page.py
 !gsc_verify.py
 !gsc_opportunities.py
+!gsc_experiments.py
 !Dockerfile

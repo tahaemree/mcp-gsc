@@ -11,7 +11,7 @@ A local Google Search Console MCP server for prioritizing SEO work across select
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git. Enable the [Search Console API](https://console.cloud.google.com/apis/library/searchconsole.googleapis.com) in your own project. Configure consent, add your test user if applicable and download a **Desktop app** OAuth client JSON from [Google Auth Platform](https://console.cloud.google.com/auth/clients). Keep it outside your checkout, in a folder accessible only to your account.
 
 ```powershell
-git clone --branch v1.4.0 https://github.com/tahaemree/mcp-gsc.git
+git clone --branch v1.5.0 https://github.com/tahaemree/mcp-gsc.git
 Set-Location mcp-gsc
 uv sync --locked --no-dev --no-editable
 .\.venv\Scripts\gsc-readonly.exe login --profile seo --client "C:\Private\client.json"
@@ -91,14 +91,18 @@ After reviewing dependency changes, use `uv lock --upgrade`, then `uv export --l
 
 ## Release notes
 
-### 1.4.0
+### 1.5.0
+
+generate_seo_backlog groups five settled queries into a single list per property. Priorities are unconfirmed disappearances, observed losses, query overlap, then illustrative CTR gaps. Use a separate private absolute GSC_EXPERIMENTS_DIR per project in both terminal and host. Set GSC_ALLOWED_SITES in the terminal, then run `gsc-readonly record --id seo-01 --site sc-domain:example.com --page https://example.com/a/ --deployed-on 2026-06-01` only after publication. Call track_seo_experiment with site_url and experiment_id. Records contain the ID, property, public URL and date. No raw metrics, credentials or source are saved. Remove the individual JSON to forget it.
+
+### 1.5.0
 
 Use find_keyword_cannibalization for overlap and leader changes (20 impressions per competing URL), find_quick_wins for CTR gaps at positions 3–5, >5–10, >10–15 and >15–20 (100 impressions and three peers), find_content_decay for consecutive losses over three complete 28-day windows, and find_internal_link_opportunities with page_url and newline-separated existing_sources. These are candidates, not automatic edits. Each window is capped at 25,000 returned rows.
 
-### 1.4.0
+### 1.5.0
 
 Run `gsc-readonly doctor` or `doctor(live=true)` for a redacted diagnostic. Review dropped_candidates separately. plan_page_fix supports deep=true (25,000 vs 500 queries) and include_inspection. Low confidence means missing, thin (<50% click coverage), capped, non-declining or unverified index evidence. Higher confidence still requires source verification. measure_page_change compares site growth by default, with optional query_deltas. HTML metadata is opt-in. gsc-verify accepts --url-style strip-html or directory and repeatable --exclude globs.
 
-### 1.4.0
+### 1.5.0
 
 Matched-only loss ranking, both periods of coverage, calendar gap checks and final-date truncation. Concurrent freshness calls share one request. Failed lookups cool down for 30 seconds. Reads use six slots and at most two transient retries. Batches preserve order and inspect each unique URL once.

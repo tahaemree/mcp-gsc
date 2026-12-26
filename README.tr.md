@@ -1,4 +1,4 @@
-# GSC Read Only 1.4.0
+# GSC Read Only 1.5.0
 
 Google Search Console verilerini Claude veya Codex ile incelemek için yerel MCP sunucusu. [Orijinal projenin](https://github.com/AminForou/mcp-gsc) bağımsız bir fork’udur. Google tarafından yayımlanmamıştır.
 
@@ -9,7 +9,7 @@ Google Search Console verilerini Claude veya Codex ile incelemek için yerel MCP
 3. Git ve [uv](https://docs.astral.sh/uv/getting-started/installation/) kuruluysa PowerShell’de aşağıdaki komutları çalıştır. Örnekteki dosya yolunu değiştir.
 
 ```powershell
-git clone --branch v1.4.0 https://github.com/tahaemree/mcp-gsc.git
+git clone --branch v1.5.0 https://github.com/tahaemree/mcp-gsc.git
 Set-Location mcp-gsc
 uv sync --locked --no-dev --no-editable
 .\.venv\Scripts\gsc-readonly.exe login --profile seo --client "C:\Ozel\client.json"
@@ -94,7 +94,7 @@ HTML kontrolü sayfa açmaz. İstemciye gizli veya kişisel içerik gönderme. H
 
 ### 1.0.0’dan geçiş
 
-Fork klasöründe kaydedilmemiş değişiklik olmadığını kontrol et. `git fetch origin --tags`, `git switch --detach v1.4.0`, ardından `uv sync --locked --no-dev --no-editable --reinstall-package gsc-readonly-mcp` çalıştır. Aynı profil ve program yolunu koruyarak MCP istemcisini yeniden başlat.
+Fork klasöründe kaydedilmemiş değişiklik olmadığını kontrol et. `git fetch origin --tags`, `git switch --detach v1.5.0`, ardından `uv sync --locked --no-dev --no-editable --reinstall-package gsc-readonly-mcp` çalıştır. Aynı profil ve program yolunu koruyarak MCP istemcisini yeniden başlat.
 
 ## Yetkiler ve sorun giderme
 
@@ -109,14 +109,18 @@ Fork klasöründe kaydedilmemiş değişiklik olmadığını kontrol et. `git fe
 
 ## Sürüm notları
 
-### 1.4.0
+### 1.5.0
+
+generate_seo_backlog tek sayfa için yinelenen işleri birleştirir. Öncelik sırasıyla kaybolma şüphesi, gerçek tıklama düşüşü, sorgu çakışması ve tıklama oranı farkıdır. Terminalde ve MCP ayarında GSC_EXPERIMENTS_DIR için projeye özel, erişimi kısıtlı bir klasörün tam yolunu kullan. Terminalde GSC_ALLOWED_SITES tanımla. Gerçek yayından sonra örnek komutu kendi değerlerinle çalıştır. `gsc-readonly record --id seo-01 --site sc-domain:example.com --page https://example.com/a/ --deployed-on 2026-06-01`. Ardından track_seo_experiment ile site_url, experiment_id ve 7, 14 veya 28 günlük dönem seç. Kayıtlar yerel JSON dosyalarıdır. Üzerine yazılmaz.
+
+### 1.5.0
 
 find_keyword_cannibalization aynı sorgudaki lider sayfa değişimini, find_quick_wins benzer konumlardaki en az üç örneğe göre tıklama oranı farkını, find_content_decay üç tam dönemde arka arkaya düşen sayfaları gösterir. find_internal_link_opportunities için hedef page_url ve varsa satır başına bir mevcut kaynak URL içeren existing_sources ver. Link bulunduğunu kaynak dosyalarında doğrula. Öneriler tahmin veya otomatik birleştirme talimatı değildir.
 
-### 1.4.0
+### 1.5.0
 
 Bağlantıyı `gsc-readonly doctor --live` ile denetle. Kaybolan sayfalar doğrulanacak adaylardır. `plan_page_fix` için deep=true en çok 25.000 sorgu ister, include_inspection=true indeks bilgisini ekler. Kapsam %50 altındaysa güven düşer. Google verisi tek başına düzenleme izni değildir. Site trendine göre fark yüzde puandır. Sorgu farkları için query_deltas=true kullan. HTML özetini include_metadata=true ile iste. Statik çıktıda --url-style strip-html veya directory ve --exclude glob kalıplarını kullanabilirsin.
 
-### 1.4.0
+### 1.5.0
 
 Tek dönemlik satırlar kayıp sıralamasına girmez. Kesilen tarih aralıkları ve iki dönemin kapsama oranları gösterilir. Aynı mülkün güncellik sorguları birleştirilir. Geçici hatalarda en çok iki tekrar yapılır. URL tekrarları kotayı yeniden tüketmez.

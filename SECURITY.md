@@ -13,3 +13,5 @@ Review dependency updates before merging. CI checks lock consistency, hashed req
 ## Coding agents and local builds
 
 The MCP prompt and skill describe a workflow. They do not give a client file access. The host editor's permissions and user instructions apply. Never pass private HTML, cookies, unpublished drafts or repository secrets to a model. The offline HTML tool still receives its inputs through the MCP client. For private builds run gsc-verify locally on explicit trusted output directories. File names are included in its JSON report. No audit executes JavaScript or follows links.
+
+Deployment history is opt-in. Give each project its own trusted, private GSC_EXPERIMENTS_DIR outside the repository. The CLI records public URLs without query parameters and dates. Treat this project history as confidential. The MCP can read named records only for an allowed matching property.
