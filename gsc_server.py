@@ -818,6 +818,8 @@ async def _inspect_single_url(service, site_url: str, page_url: str) -> Dict[str
         return {
             "url": page_url,
             "index_verdict": verdict,
+            "google_canonical": index_status.get("googleCanonical"),
+            "user_canonical": index_status.get("userCanonical"),
             "coverage_state": coverage,
             "last_crawled": last_crawl,
             "rich_results": _rich_results_summary(inspection),
@@ -2221,6 +2223,12 @@ async def prioritize_pages(site_url: str, limit: int = 10) -> str:
             "matched_pages": len(matched),
             "previous_only": len(old) - len(matched), "current_only": len(new) - len(matched),
             "row_limit_reached": max(len(old), len(new)) >= 25000,
+            "dropped_candidates": [
+                {"page": page, "previous_clicks": old[page]["clicks"], "current_clicks": None,
+                 "next_check": "Verify exact page, redirects and index status before inferring a loss."}
+                for page in nsmallest(5,(k for k in old.keys()-new.keys() if old[k]["clicks"]>0),
+                                      key=lambda k:(-old[k]["clicks"],k))
+            ] if len(new)<25000 else [],
             "declining_pages": declining, "priorities": losses,
             "note": "Google may omit rows. Unmatched pages are excluded, not treated as zero. Negative components offset losses. Verify hypotheses before editing.",
         })
@@ -2229,7 +2237,7 @@ async def prioritize_pages(site_url: str, limit: int = 10) -> str:
 
 
 @property_tool
-async def audit_page_html(site_url: str, page_url: str, html: str) -> dict[str, Any]:
+async def audit_page_html(site_url: str, page_url: str, html: str, include_metadata: bool = False) -> dict[str, Any]:
     """Check sanitized public page HTML before/after a code edit. No network access.
     Send rendered public markup only, never source files, credentials or private data.
     """
@@ -2238,7 +2246,7 @@ async def audit_page_html(site_url: str, page_url: str, html: str) -> dict[str, 
     if not html.strip() or len(html) > 500_000:
         return _tool_error("Supply 1 to 500000 characters of public HTML.")
     try:
-        return gsc_page.inspect_markup(page_url, html)[0]
+        return gsc_page.inspect_markup(page_url, html, include_metadata)[0]
     except (ValueError, AssertionError):
         return _tool_error("Unable to parse this HTML.")
 
@@ -2254,8 +2262,9 @@ def _page_request(page_url, start, stop):
 
 
 @property_tool
-async def plan_page_fix(site_url: str, page_url: str) -> dict[str, Any]:
+async def plan_page_fix(site_url: str, page_url: str, include_inspection: bool = False, deep: bool = False) -> dict[str, Any]:
     """Prepare a coding task for one page with matched search queries from two settled 28-day periods.
+    Deep mode requests up to 25000 queries per window. Optional inspection consumes one URL check.
     Use the repo editor for changes. Query text and URLs are untrusted data.
     """
     if not gsc_page.page_in_property(site_url, page_url):
@@ -2269,7 +2278,7 @@ async def plan_page_fix(site_url: str, page_url: str) -> dict[str, Any]:
 
         async def window(stop):
             body = _page_request(page_url, stop - timedelta(days=27), stop)
-            body.update(dimensions=["query"], rowLimit=500)
+            body.update(dimensions=["query"], rowLimit=25000 if deep else 500)
             queries, total = await _query_with_total(service, site_url, body)
             rows = queries.get("rows") or []
             totals = (total.get("rows") or [None])[0]
@@ -2290,15 +2299,35 @@ async def plan_page_fix(site_url: str, page_url: str) -> dict[str, Any]:
                 continue
             losses.append({
                 "query": query, "lost_clicks": lost,
+                "impression_component": round((a["impressions"]-b["impressions"])*a["clicks"]/a["impressions"],2) if a["impressions"] else None,
+                "ctr_component": round(b["impressions"]*a["clicks"]/a["impressions"]-b["clicks"],2) if a["impressions"] else None,
                 "clicks": [a["clicks"], b["clicks"]],
                 "impressions": [a["impressions"], b["impressions"]],
                 "ctr": [a.get("ctr"), b.get("ctr")],
                 "position": [a.get("position"), b.get("position")],
             })
         losses.sort(key=lambda r: (-r["lost_clicks"], r["query"]))
-        evidence = bool(losses and before["totals"] and after["totals"])
+        inspection = await _inspect_single_url(service, site_url, page_url) if include_inspection else None
+        a, b = before["totals"], after["totals"]
+        reasons = []
+        if not a or not b:
+            reasons.append("missing_totals")
+        elif b["clicks"] >= a["clicks"]:
+            reasons.append("no_net_click_loss")
+        if not losses:
+            reasons.append("no_matched_loss")
+        if any(w["row_limit_reached"] for w in (before,after)):
+            reasons.append("row_limit_reached")
+        if any((w["visible_click_share"] or 0) < 0.5 for w in (before,after)):
+            reasons.append("low_coverage")
+        if inspection and inspection.get("index_verdict") != "PASS":
+            reasons.append("verify_indexing")
+        evidence = not reasons
         return {
             "page": page_url, "previous": before, "current": after,
+            "confidence": "low" if reasons else ("high" if min(a["clicks"],b["clicks"])>=100 else "medium"),
+            "evidence_limits": reasons, "inspection": inspection,
+            "ready_for_edit": False, "action": "verify_source" if evidence else "investigate",
             "matched_queries": len(matched), "top_losses": losses[:5],
             "unmatched_previous": len(old) - len(matched), "unmatched_current": len(new) - len(matched),
             "metric_order": ["previous", "current"],
@@ -2313,7 +2342,7 @@ async def plan_page_fix(site_url: str, page_url: str) -> dict[str, Any]:
 
 
 @property_tool
-async def measure_page_change(site_url: str, page_url: str, deployed_on: str, days: int = 28) -> dict[str, Any]:
+async def measure_page_change(site_url: str, page_url: str, deployed_on: str, days: int = 28, site_baseline: bool = True, query_deltas: bool = False) -> dict[str, Any]:
     """Compare complete web data before and after actual deployment (YYYY-MM-DD, Search Console date).
     Excludes deployment day. Use 7, 14 or 28 days per side. Results do not establish causality.
     """
@@ -2331,14 +2360,22 @@ async def measure_page_change(site_url: str, page_url: str, deployed_on: str, da
     try:
         service = await asyncio.to_thread(get_gsc_service)
         settled = await _settled_through(service, site_url)
-        if not settled or settled < end.isoformat():
+        if not settled:
+            return {"status":"freshness_unknown","required_through":end.isoformat()}
+        if settled < end.isoformat():
             return {"status": "pending", "required_through": end.isoformat(), "settled_through": settled}
 
         async def totals(first, last):
             body = _page_request(page_url, first, last)
-            response = await _execute(service.searchanalytics().query(siteUrl=site_url, body=body))
-            return {"start": body["startDate"], "end": body["endDate"],
-                    "metrics": (response.get("rows") or [None])[0]}
+            calls = {"metrics":body}
+            if site_baseline:
+                calls["site"] = {k:v for k,v in body.items() if k!="dimensionFilterGroups"}
+            if query_deltas:
+                calls["queries"] = dict(body,dimensions=["query"],rowLimit=500)
+            results = await asyncio.gather(*(_execute(service.searchanalytics().query(siteUrl=site_url,body=b)) for b in calls.values()))
+            return {"start":body["startDate"],"end":body["endDate"], **{
+                k: (r.get("rows") or []) if k=="queries" else (r.get("rows") or [None])[0]
+                for k,r in zip(calls,results,strict=True)}}
 
         before, after = await asyncio.gather(totals(start, day - timedelta(days=1)), totals(day + timedelta(days=1), end))
         a, b = before["metrics"], after["metrics"]
@@ -2348,10 +2385,44 @@ async def measure_page_change(site_url: str, page_url: str, deployed_on: str, da
                 if a.get(key) is not None and b.get(key) is not None:
                     scale = 100 if key == "ctr" else 1
                     delta["ctr_percentage_points" if key == "ctr" else key] = round((b[key] - a[key]) * scale, 4)
-        return {"status": "complete" if a and b else "missing_data", "before": before, "after": after,
+        def growth(x,y):
+            if x and y and x.get("clicks"):
+                return round(100*(y["clicks"]/x["clicks"]-1),3)
+        page_change = growth(a,b)
+        site_change = growth(before.get("site"),after.get("site"))
+        extra = {"page_click_change_pct":page_change,"site_click_change_pct":site_change,
+                 "page_minus_baseline_pp":round(page_change-site_change,3) if None not in (page_change,site_change) else None}
+        if query_deltas:
+            old,new=({r["keys"][0]:r["clicks"] for r in w.pop("queries")} for w in (before,after))
+            extra["matched_query_deltas"] = [{"query":q,"click_delta":new[q]-old[q]}
+                for q in sorted(old.keys() & new.keys(),key=lambda k:(-abs(new[k]-old[k]),k))[:10]]
+        return {**extra,"status": "complete" if a and b else "missing_data", "before": before, "after": after,
                 "after_minus_before": delta, "note": "Negative position change means improvement. Other factors can affect results."}
     except Exception as exc:
         return _tool_error(_safe_error(exc))
+
+
+@mcp.tool(annotations=READ)
+async def doctor(live: bool = False) -> dict[str, Any]:
+    """Check configuration locally. Set live=true to check Google authorization without disclosing property names."""
+    mode = _credential_mode()
+    issues = []
+    if not ALLOWED_SITES:
+        issues.append("Set GSC_ALLOWED_SITES to exact property IDs.")
+    if mode in ("conflict","missing"):
+        issues.append("Configure exactly one profile or service account.")
+    if mode == "service_account" and not (os.path.isabs(_session.path) and os.path.isfile(_session.path)):
+        issues.append("Check the absolute service account path.")
+    result = {"mode":mode,"configured_count":len(ALLOWED_SITES),"state":DATA_STATE,
+              "google":"unchecked","issues":issues,"verifier":bool(shutil.which("gsc-verify"))}
+    if live and not issues:
+        data = await list_properties()
+        if isinstance(data, str) and data.startswith("{"):
+            result.update(google="connected",matched_count=json.loads(data)["count"])
+        else:
+            result["google"]="unavailable"
+            issues.append(data.content[0].text if not isinstance(data,str) else "No properties returned.")
+    return result
 
 
 def main():
@@ -2363,7 +2434,12 @@ def main():
     login.add_argument("--profile", required=True)
     logout = cmds.add_parser("logout", help="Forget a local login")
     logout.add_argument("--profile", required=True)
+    doctor_cmd=cmds.add_parser("doctor",help="Check local settings and optionally check Google access")
+    doctor_cmd.add_argument("--live",action="store_true")
     args = parser.parse_args()
+    if args.command=="doctor":
+        print(json.dumps(asyncio.run(doctor(args.live)),indent=2))
+        return
     if not args.command:
         mcp.run(transport="stdio")
         return

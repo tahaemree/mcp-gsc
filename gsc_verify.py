@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from fnmatch import fnmatchcase
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -10,7 +11,7 @@ from urllib.parse import quote, urlsplit
 from gsc_page import inspect_markup
 
 
-def scan(folder, base):
+def scan(folder, base, style="file", exclude=()):
     issues = {}
     titles = defaultdict(list)
     root = folder.resolve(strict=True)
@@ -23,15 +24,28 @@ def scan(folder, base):
             continue
         name = path.relative_to(root).as_posix()
         route = name.removesuffix("index.html") if path.name == "index.html" else name
+        if any(fnmatchcase(name, pattern) for pattern in exclude):
+            continue
+        if style != "file" and route.endswith(".html"):
+            route = route[:-5] + ("/" if style == "directory" else "")
         url = base + quote(route)
         text = path.read_text(encoding="utf-8-sig")
-        report, title = inspect_markup(url, text)
+        report, title = inspect_markup(url, text, True)
         codes = {item["code"]: 1 for item in report["findings"]}
         counts = report["counts"]
         if "missing_alt" in codes:
             codes["missing_alt"] = counts["images_without_alt"]
         if "invalid_json_ld" in codes:
             codes["invalid_json_ld"] = counts["invalid_json_ld"]
+        for key, code in [
+            ("titles", "title_review"),
+            ("descriptions", "description_review"),
+            ("h1", "h1_review"),
+            ("canonical", "multiple_canonicals"),
+        ]:
+            if code in codes:
+                codes[code] = max(1, counts[key])
+        codes["_meta"] = report["metadata"]
         issues[name] = codes
         if title:
             titles[" ".join(title.casefold().split())].append(name)
@@ -51,7 +65,19 @@ def compare(before, after):
         if path not in after:
             changes["regressions"].append({"file": path, "code": "removed_page"})
             continue
-        for code in sorted(old.keys() | new.keys()):
+        if old:
+            for key in ("resolved_canonical", "robots"):
+                if old.get("_meta", {}).get(key) != new.get("_meta", {}).get(key):
+                    if key == "robots" and ("noindex" in old) != ("noindex" in new):
+                        continue
+                    if key == "resolved_canonical" and not (
+                        "canonical_differs" in old and "canonical_differs" in new
+                    ):
+                        continue
+                    changes["regressions"].append(
+                        {"file": path, "code": key + "_changed"}
+                    )
+        for code in sorted((old.keys() | new.keys()) - {"_meta"}):
             a, b = old.get(code, 0), new.get(code, 0)
             if a != b:
                 changes["regressions" if b > a else "improvements"].append(
@@ -67,6 +93,12 @@ def main():
     parser.add_argument(
         "--base", required=True, help="Public base URL including trailing slash"
     )
+    parser.add_argument(
+        "--url-style", choices=("file", "strip-html", "directory"), default="file"
+    )
+    parser.add_argument(
+        "--exclude", action="append", default=[], help="Relative file glob, repeatable"
+    )
     args = parser.parse_args()
     try:
         base = urlsplit(args.base)
@@ -81,7 +113,10 @@ def main():
             parser.error("Use a public HTTP(S) base URL ending in /.")
         if args.before.samefile(args.after):
             parser.error("Provide two different build directories.")
-        result = compare(scan(args.before, args.base), scan(args.after, args.base))
+        result = compare(
+            scan(args.before, args.base, args.url_style, args.exclude),
+            scan(args.after, args.base, args.url_style, args.exclude),
+        )
     except (OSError, ValueError, AssertionError):
         parser.error("Check that both directories contain readable UTF-8 HTML.")
     print(json.dumps(result))

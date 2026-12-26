@@ -1,4 +1,4 @@
-# GSC Read Only 1.2.0
+# GSC Read Only 1.3.0
 
 Google Search Console verilerini Claude veya Codex ile incelemek için yerel MCP sunucusu. [Orijinal projenin](https://github.com/AminForou/mcp-gsc) bağımsız bir fork’udur. Google tarafından yayımlanmamıştır.
 
@@ -9,7 +9,7 @@ Google Search Console verilerini Claude veya Codex ile incelemek için yerel MCP
 3. Git ve [uv](https://docs.astral.sh/uv/getting-started/installation/) kuruluysa PowerShell’de aşağıdaki komutları çalıştır. Örnekteki dosya yolunu değiştir.
 
 ```powershell
-git clone --branch v1.2.0 https://github.com/tahaemree/mcp-gsc.git
+git clone --branch v1.3.0 https://github.com/tahaemree/mcp-gsc.git
 Set-Location mcp-gsc
 uv sync --locked --no-dev --no-editable
 .\.venv\Scripts\gsc-readonly.exe login --profile seo --client "C:\Ozel\client.json"
@@ -94,7 +94,7 @@ HTML kontrolü sayfa açmaz. İstemciye gizli veya kişisel içerik gönderme. H
 
 ### 1.0.0’dan geçiş
 
-Fork klasöründe kaydedilmemiş değişiklik olmadığını kontrol et. `git fetch origin --tags`, `git switch --detach v1.2.0`, ardından `uv sync --locked --no-dev --no-editable --reinstall-package gsc-readonly-mcp` çalıştır. Aynı profil ve program yolunu koruyarak MCP istemcisini yeniden başlat.
+Fork klasöründe kaydedilmemiş değişiklik olmadığını kontrol et. `git fetch origin --tags`, `git switch --detach v1.3.0`, ardından `uv sync --locked --no-dev --no-editable --reinstall-package gsc-readonly-mcp` çalıştır. Aynı profil ve program yolunu koruyarak MCP istemcisini yeniden başlat.
 
 ## Yetkiler ve sorun giderme
 
@@ -109,6 +109,10 @@ Fork klasöründe kaydedilmemiş değişiklik olmadığını kontrol et. `git fe
 
 ## Sürüm notları
 
-### 1.2.0
+### 1.3.0
+
+Bağlantıyı `gsc-readonly doctor --live` ile denetle. Kaybolan sayfalar doğrulanacak adaylardır. `plan_page_fix` için deep=true en çok 25.000 sorgu ister, include_inspection=true indeks bilgisini ekler. Kapsam %50 altındaysa güven düşer. Google verisi tek başına düzenleme izni değildir. Site trendine göre fark yüzde puandır. Sorgu farkları için query_deltas=true kullan. HTML özetini include_metadata=true ile iste. Statik çıktıda --url-style strip-html veya directory ve --exclude glob kalıplarını kullanabilirsin.
+
+### 1.3.0
 
 Tek dönemlik satırlar kayıp sıralamasına girmez. Kesilen tarih aralıkları ve iki dönemin kapsama oranları gösterilir. Aynı mülkün güncellik sorguları birleştirilir. Geçici hatalarda en çok iki tekrar yapılır. URL tekrarları kotayı yeniden tüketmez.

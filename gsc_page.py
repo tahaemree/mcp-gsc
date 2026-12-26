@@ -50,9 +50,14 @@ class _Page(HTMLParser):
         self.capture = None
         self.parts = []
         self.base = None
-        self.svg_depth = 0
+        self.ignored = []
+        self.robots = []
 
     def handle_starttag(self, tag, attrs):
+        if tag in ("template", "svg", "noscript"):
+            self.ignored.append(tag)
+        if self.ignored:
+            return
         a = {key: value or "" for key, value in attrs}
         if tag == "meta":
             name = a.get("name", "").lower()
@@ -60,6 +65,7 @@ class _Page(HTMLParser):
             if name == "description":
                 self.descriptions.append(content)
             if name in {"robots", "googlebot"}:
+                self.robots.append((name, content.lower()))
                 self.noindex |= bool(
                     {"noindex", "none"} & set(re.split(r"[,\s]+", content.lower()))
                 )
@@ -70,22 +76,26 @@ class _Page(HTMLParser):
         elif tag == "img" and "alt" not in a:
             self.missing_alt += 1
         elif tag in ("title", "h1", "svg", "script"):
-            if tag in ("title", "h1") and not self.capture and not self.svg_depth:
+            if tag in ("title", "h1") and not self.capture:
                 self.capture = tag
                 self.parts = []
-            if tag == "script" and a.get("type", "").lower() == "application/ld+json":
+            if (
+                tag == "script"
+                and a.get("type", "").split(";")[0].strip().lower()
+                == "application/ld+json"
+            ):
                 self.capture = "script"
                 self.parts = []
-            if tag == "svg":
-                self.svg_depth = self.svg_depth + 1
 
     def handle_data(self, data):
-        if self.capture and not self.svg_depth:
+        if self.capture and not self.ignored:
             self.parts.append(data)
 
     def handle_endtag(self, tag):
-        if tag == "svg":
-            self.svg_depth = max(0, self.svg_depth - 1)
+        if self.ignored:
+            if tag == self.ignored[-1]:
+                self.ignored.pop()
+            return
         if tag != self.capture:
             return
         text = "".join(self.parts).strip()
@@ -101,7 +111,7 @@ class _Page(HTMLParser):
             self.headings.append(text)
 
 
-def inspect_markup(page_url, html):
+def inspect_markup(page_url, html, include_metadata=False):
     page = _Page()
     page.feed(html)
     page.close()
@@ -115,6 +125,7 @@ def inspect_markup(page_url, html):
             "noindex",
             "Confirm index intent with the owner before changing robots directives.",
         )
+    canonical = None
     if len(page.canonicals) > 1:
         add(
             "multiple_canonicals",
@@ -164,7 +175,20 @@ def inspect_markup(page_url, html):
             "missing_alt",
             "Describe informative images and use empty alt for decorative images.",
         )
+    metadata = {
+        "resolved_canonical": canonical,
+        "robots": sorted(page.robots),
+        **{
+            key: [text[:240] for text in items[:3]]
+            for key, items in [
+                ("titles", page.titles),
+                ("descriptions", page.descriptions),
+                ("headings", page.headings),
+            ]
+        },
+    }
     return {
+        **({"metadata": metadata} if include_metadata else {}),
         "findings": findings,
         "counts": {
             "titles": len(page.titles),

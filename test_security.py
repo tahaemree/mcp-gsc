@@ -17,7 +17,7 @@ class TestAccess(unittest.IsolatedAsyncioTestCase):
             for tool in await m.mcp.list_tools():
                 self.assertTrue(tool.annotations.readOnlyHint)
                 self.assertFalse(tool.annotations.destructiveHint)
-                if tool.name in ("get_capabilities", "list_properties"):
+                if tool.name in ("get_capabilities", "list_properties", "doctor"):
                     continue
                 self.assertIn("site_url", tool.inputSchema["required"])
                 args = {k: "test" for k in tool.inputSchema["required"]}
