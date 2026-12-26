@@ -1,11 +1,15 @@
-# GSC Read Only 2.4.0
+# GSC Read Only 2.5.0
+
+### 2.5.0
+
+Özel GSC_EXPERIMENTS_DIR klasörü kullanın. record komutuna `--kind title --issue ctr` ekleyin. Veriler kesinleşince `gsc-readonly snapshot --id seo-01 --site sc-domain:example.com --days 28` ile tıklama farkını ve CTR belirsizliğini kaydedin. seo_history ile sayfa ve işlem türüne göre geçmişi inceleyin. Kayıtları silmek için JSON ve ilgili .result dosyalarını kaldırın.
 
 ### 2.4.0
 
 PR işinde iki statik derleme oluşturduktan sonra aşağıdaki adımı Python 3.11+ ve Bash ile çalıştırın. Üretimde incelenen commit kimliğini sabitleyin. CLI seçenekleri --sitemap ve --max-affected isteğe bağlıdır. Tek yerel UTF-8 urlset kullanılır. Etki sayısı SEO bulgularındaki ve üst veri özetlerindeki değişiklikleri kapsar. 1 inceleme, 2 girdi hatasıdır.
 
 ```yaml
-- uses: tahaemree/mcp-gsc@v2.4.0
+- uses: tahaemree/mcp-gsc@v2.5.0
   with:
     base: https://example.org/
     before: build-main
@@ -52,7 +56,7 @@ Google Search Console verilerini Claude veya Codex ile incelemek için yerel MCP
 3. Git ve [uv](https://docs.astral.sh/uv/getting-started/installation/) kuruluysa PowerShell’de aşağıdaki komutları çalıştır. Örnekteki dosya yolunu değiştir.
 
 ```powershell
-git clone --branch v2.4.0 https://github.com/tahaemree/mcp-gsc.git
+git clone --branch v2.5.0 https://github.com/tahaemree/mcp-gsc.git
 Set-Location mcp-gsc
 uv sync --locked --no-dev --no-editable
 .\.venv\Scripts\gsc-readonly.exe login --profile seo --client "C:\Ozel\client.json"
@@ -121,7 +125,7 @@ MCP veriyi sağlar. Kaynak dosyalarını, projeyi açtığın Codex veya Claude 
 |---|---|
 | `plan_page_fix` | Tam URL için iki 28 günlük dönem, sayfanın gerçek toplamları, sorguların kapsadığı tıklama payı ve ortak sorgulardaki en büyük beş kayıp |
 | `audit_page_html` | Verdiğin herkese açık HTML’de başlık, açıklama, H1, canonical, noindex, JSON-LD sözdizimi ve eksik alt öznitelikleri |
-| `measure_page_change` | Gerçek yayın gününü dışarıda bırakan 7, 14 veya 28 günlük iki dönem. Veri kesinleşmediyse `pending`, bir dönem eksikse `missing_data` |
+| `measure_page_change` | Gerçek yayın gününü dışarıda bırakan 7, 14 veya 28 günlük iki dönem. Veri kesinleşmediyse `pending`, eksik veride `missing_before`, `missing_after` veya `missing_data` |
 
 HTML kontrolü sayfa açmaz. `include_metadata=true` ile JSON-LD türleri, başlık ve canonical değerleri döner. Türü olmayan düğümler inceleme adayıdır. Bu kontrol zengin sonuç uygunluğunu doğrulamaz. İstemciye gizli veya kişisel içerik gönderme. HTTP başlıkları, JavaScript sonrası görünüm ve Google’ın seçtiği canonical ayrıca kontrol edilir. `noindex` ve başka bir URL’ye işaret eden canonical bilinçli olabilir.
 
@@ -137,7 +141,7 @@ HTML kontrolü sayfa açmaz. `include_metadata=true` ile JSON-LD türleri, başl
 
 ### 1.x sürümünden geçiş
 
-Fork klasöründe kaydedilmemiş değişiklik olmadığını kontrol et. `git fetch origin --tags`, `git switch --detach v2.4.0`, ardından `uv sync --locked --no-dev --no-editable --reinstall-package gsc-readonly-mcp` çalıştır. Aynı profil ve program yolunu koruyarak MCP istemcisini yeniden başlat.
+Fork klasöründe kaydedilmemiş değişiklik olmadığını kontrol et. `git fetch origin --tags`, `git switch --detach v2.5.0`, ardından `uv sync --locked --no-dev --no-editable --reinstall-package gsc-readonly-mcp` çalıştır. Aynı profil ve program yolunu koruyarak MCP istemcisini yeniden başlat.
 
 ## Yetkiler ve sorun giderme
 
@@ -158,7 +162,7 @@ seo_health_report ile kesinleşen site metriklerini ve sıralı görevleri al. i
 
 ### 1.5.0
 
-generate_seo_backlog tek sayfa için yinelenen işleri birleştirir. Öncelik sırasıyla kaybolma şüphesi, gerçek tıklama düşüşü, sorgu çakışması ve tıklama oranı farkıdır. Terminalde ve MCP ayarında GSC_EXPERIMENTS_DIR için projeye özel, erişimi kısıtlı bir klasörün tam yolunu kullan. Terminalde GSC_ALLOWED_SITES tanımla. Gerçek yayından sonra örnek komutu kendi değerlerinle çalıştır. `gsc-readonly record --id seo-01 --site sc-domain:example.com --page https://example.com/a/ --deployed-on 2026-06-01`. Ardından track_seo_experiment ile site_url, experiment_id ve 7, 14 veya 28 günlük dönem seç. Kayıtlar yerel JSON dosyalarıdır. Üzerine yazılmaz.
+generate_seo_backlog tek sayfa için yinelenen işleri birleştirir. Öncelik sırasıyla gerçek tıklama düşüşü, kaybolma şüphesi, sorgu çakışması ve tıklama oranı farkıdır. Terminalde ve MCP ayarında GSC_EXPERIMENTS_DIR için projeye özel, erişimi kısıtlı bir klasörün tam yolunu kullan. Terminalde GSC_ALLOWED_SITES tanımla. Gerçek yayından sonra örnek komutu kendi değerlerinle çalıştır. `gsc-readonly record --id seo-01 --site sc-domain:example.com --page https://example.com/a/ --deployed-on 2026-06-01`. Ardından track_seo_experiment ile site_url, experiment_id ve 7, 14 veya 28 günlük dönem seç. Kayıtlar yerel JSON dosyalarıdır. Üzerine yazılmaz.
 
 ### 1.4.0
 

@@ -2882,6 +2882,15 @@ async def generate_seo_backlog(site_url: str, limit: int = 10, page_prefix: str 
 
 
 @property_tool
+async def seo_history(site_url:str, page_url:str|None=None, kind:str|None=None, days:int=28, limit:int=10)->dict[str,Any]:
+    """Review local publication records and optional 7/14/28-day snapshots. No Google requests."""
+    try:
+        return await asyncio.to_thread(experiments.history,site_url,page_url,kind,days,limit)
+    except (OSError, ValueError):
+        return _tool_error("Check the private history folder, URL, change kind, days and limit.")
+
+
+@property_tool
 async def track_seo_experiment(
     site_url: str, experiment_id: str, days: int = 28, query_deltas: bool = False
 ) -> dict[str, Any]:
@@ -3044,12 +3053,30 @@ def main():
     )
     for option in ("id", "site", "page", "deployed-on"):
         record.add_argument("--" + option, required=True)
+    record.add_argument("--kind",choices=experiments.KINDS,default="other")
+    record.add_argument("--issue",choices=experiments.ISSUES,default="other")
+    snapshot=cmds.add_parser("snapshot",help="Measure and save a settled result locally")
+    snapshot.add_argument("--id",required=True)
+    snapshot.add_argument("--site",required=True)
+    snapshot.add_argument("--days",type=int,choices=(7,14,28),default=28)
     args = parser.parse_args()
+    if args.command=="snapshot":
+        report=asyncio.run(track_seo_experiment(args.site,args.id,args.days))
+        if isinstance(report,CallToolResult):
+            parser.error(report.content[0].text)
+        if report["measurement"]["status"]!="complete":
+            parser.error("Measurement unavailable: "+report["measurement"]["status"])
+        try:
+            experiments.snapshot(report["experiment"],args.days,report["measurement"])
+        except (OSError,ValueError,KeyError):
+            parser.error("Cannot save snapshot. Check permissions or an existing result.")
+        print("Saved settled result locally.")
+        return
     if args.command == "record":
         if args.site not in ALLOWED_SITES:
             parser.error("Property not permitted by GSC_ALLOWED_SITES.")
         try:
-            experiments.save(args.id, args.site, args.page, args.deployed_on)
+            experiments.save(args.id, args.site, args.page, args.deployed_on,args.kind,args.issue)
         except FileExistsError:
             parser.error("Record exists. Choose another ID.")
         except (OSError, ValueError):

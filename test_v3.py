@@ -288,3 +288,37 @@ class Regression(unittest.IsolatedAsyncioTestCase):
             xml.write_text("<!DOCTYPE urlset><urlset/>")
             with self.assertRaises(ValueError):
                 list(verify.sitemap_issues(xml, after, PAGE))
+
+    async def test_history_is_local_and_scoped(self):
+        import os
+        import gsc_experiments as e
+
+        m = _load_module()
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(os.environ, {"GSC_EXPERIMENTS_DIR": tmp}),
+            patch.object(m, "get_gsc_service") as service,
+        ):
+            e.save("one", SITE, PAGE, "2026-01-01", "title", "ctr")
+            e.save("two", "sc-domain:other.com", "https://other.com/", "2026-02-01")
+            record = e.load("one", SITE)
+            result = {
+                "status": "complete",
+                "after_minus_before": {"clicks": -15},
+                "queries": ["private"],
+            }
+            e.snapshot(record, 7, result)
+            with self.assertRaises(FileExistsError):
+                e.snapshot(record, 7, result)
+            with self.assertRaises(ValueError):
+                e.snapshot(record, 14, {"status": "pending"})
+            history = await m.seo_history(SITE, days=7)
+            self.assertEqual(history["matched"], 1)
+            self.assertEqual(history["review_before_repeating"], ["one"])
+            self.assertNotIn("private", str(history))
+            self.assertEqual((await m.seo_history(SITE, kind="schema"))["matched"], 0)
+            self.assertEqual(
+                (await m.seo_history(SITE))["records"][0]["outcome"]["status"],
+                "unmeasured",
+            )
+            service.assert_not_called()
