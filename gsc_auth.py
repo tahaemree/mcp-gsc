@@ -1,0 +1,173 @@
+"""Explicit credentials only. Interactive consent is never exposed as an MCP tool."""
+
+import json
+import re
+import sys
+import threading
+from pathlib import Path
+
+from google.auth.transport.requests import Request
+from google.oauth2 import service_account
+from google.oauth2.credentials import Credentials
+from google_auth_oauthlib.flow import InstalledAppFlow
+from googleapiclient.discovery import build
+
+SCOPES = ["https://www.googleapis.com/auth/webmasters.readonly"]
+TOKEN_URI = "https://oauth2.googleapis.com/token"
+AUTH_URI = "https://accounts.google.com/o/oauth2/auth"
+_lock = threading.Lock()
+
+
+class AuthError(Exception):
+    """Only fixed messages from this module are safe for clients."""
+
+
+def _vault():
+    # Select the OS backend directly. Never load a configured plaintext fallback.
+    if sys.platform == "win32":
+        from keyring.backends.Windows import WinVaultKeyring as Keyring
+    elif sys.platform == "darwin":
+        from keyring.backends.macOS import Keyring
+    elif sys.platform.startswith("linux"):
+        from keyring.backends.SecretService import Keyring
+    else:
+        raise AuthError("No supported credential store.")
+    store = Keyring()
+    if sys.platform == "win32":
+        store.persist = "local machine"
+    return store
+
+
+def _service(profile):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", profile):
+        raise AuthError(
+            "Use a profile name with 1-64 letters, digits, underscores or dashes."
+        )
+    return f"gsc-readonly/{profile}"
+
+
+def _read(path):
+    file = Path(path)
+    if not file.is_absolute() or not file.is_file():
+        raise AuthError("Supply an absolute path to a trusted Google JSON file.")
+    data = json.loads(file.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise AuthError("Invalid Google JSON file.")
+    return data
+
+
+def _client_id(value):
+    if not isinstance(value, str) or not re.fullmatch(
+        r"[a-zA-Z0-9-]+\.apps\.googleusercontent\.com", value
+    ):
+        raise AuthError("Invalid Google client ID.")
+    return value
+
+
+def login(profile, path):
+    name = _service(profile)
+    client = _read(path).get("installed", {})
+    if client.get("auth_uri") != AUTH_URI or client.get("token_uri") != TOKEN_URI:
+        raise AuthError("Use a Google Desktop app client with Google OAuth endpoints.")
+    store = _vault()
+    config = {
+        "client_id": _client_id(client["client_id"]),
+        "client_secret": client["client_secret"],
+        "auth_uri": AUTH_URI,
+        "token_uri": TOKEN_URI,
+        "redirect_uris": ["http://127.0.0.1"],
+    }
+    flow = InstalledAppFlow.from_client_config(
+        {"installed": config}, SCOPES, autogenerate_code_verifier=True
+    )
+    creds = flow.run_local_server(
+        host="127.0.0.1",
+        port=0,
+        timeout_seconds=180,
+        prompt="consent select_account",
+        access_type="offline",
+        include_granted_scopes="false",
+        authorization_prompt_message="Complete consent in your browser.",
+    )
+    granted = flow.oauth2session.token.get("scope", [])
+    if isinstance(granted, str):
+        granted = granted.split()
+    if set(granted) != set(SCOPES) or not creds.refresh_token:
+        raise AuthError(
+            "Expected a new read-only grant. Revoke old permissions and retry."
+        )
+    store.set_password(
+        name,
+        "oauth",
+        json.dumps(
+            {
+                "client_id": config["client_id"],
+                "client_secret": config["client_secret"],
+                "refresh_token": creds.refresh_token,
+            }
+        ),
+    )
+
+
+def logout(profile):
+    _vault().delete_password(_service(profile), "oauth")
+
+
+def _credentials(profile, path):
+    if bool(profile) == bool(path):
+        raise AuthError("Set exactly one of GSC_PROFILE or GSC_CREDENTIALS_PATH.")
+    if profile:
+        name = _service(profile)
+        raw = _vault().get_password(name, "oauth")
+        if not raw:
+            raise AuthError("No saved login. Run gsc-readonly login in a terminal.")
+        saved = json.loads(raw)
+        return Credentials(
+            token=None,
+            refresh_token=saved["refresh_token"],
+            token_uri=TOKEN_URI,
+            client_id=_client_id(saved["client_id"]),
+            client_secret=saved["client_secret"],
+            scopes=SCOPES,
+        )
+
+    data = _read(path)
+    email = data.get("client_email", "")
+    if (
+        data.get("type") != "service_account"
+        or data.get("token_uri") != TOKEN_URI
+        or data.get("universe_domain", "googleapis.com") != "googleapis.com"
+        or not re.fullmatch(r"[\w.-]+@[\w.-]+\.gserviceaccount\.com", email)
+    ):
+        raise AuthError("Expected a Google service account key.")
+    return service_account.Credentials.from_service_account_info(data, scopes=SCOPES)
+
+
+class Session:
+    """Share a short-lived access token, never a transport, across worker threads."""
+
+    def __init__(self, profile, path):
+        self.profile = profile
+        self.path = path
+        self.access = None
+
+    def service(self):
+        with _lock:
+            if not self.access or not self.access.valid:
+                creds = _credentials(self.profile, self.path)
+                creds.refresh(Request())
+                if getattr(creds, "granted_scopes", None) and set(
+                    creds.granted_scopes
+                ) != set(SCOPES):
+                    raise AuthError(
+                        "Unexpected scope. Revoke old permissions and sign in again."
+                    )
+                self.access = Credentials(creds.token, expiry=creds.expiry)
+            access = Credentials(self.access.token, expiry=self.access.expiry)
+        return build(
+            "searchconsole",
+            "v1",
+            credentials=access,
+            static_discovery=True,
+            cache_discovery=False,
+        )

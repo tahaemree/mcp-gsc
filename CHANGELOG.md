@@ -1,4 +1,11 @@
-# Changelog
+# GSC Read Only 1.0.0
+
+- Forked from AminForou/mcp-gsc 0.6.0. Use a new login and explicit properties.
+- Removed all site and sitemap mutations, network transports and agent-initiated sign-in.
+- Added OS vault profiles, strict service-account loading, sanitized errors and read-only annotations.
+- Added prioritize_pages for two settled reporting windows. Added lockfile audits and stdio tests.
+
+## Upstream history
 
 ## 2026-04-13
 

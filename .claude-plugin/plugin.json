@@ -1,15 +1,21 @@
 {
-  "name": "mcp-search-console",
-  "displayName": "Search Console MCP",
-  "version": "0.3.0",
-  "description": "Connect Google Search Console to Claude Code. Query SEO data, inspect URLs, audit indexing, and identify content opportunities through natural language.",
+  "name": "gsc-readonly",
+  "displayName": "Search Console Read Only",
+  "version": "1.0.0",
+  "description": "Read-only Search Console reporting for explicitly permitted properties. Requires gsc-readonly on PATH.",
   "author": {
-    "name": "Amin Foroutan"
+    "name": "tahaemree"
   },
   "license": "MIT",
-  "homepage": "https://advancedgsc.com",
-  "repository": "https://github.com/AminForou/mcp-gsc",
-  "keywords": ["seo", "google-search-console", "analytics", "mcp", "gsc"],
+  "homepage": "https://github.com/tahaemree/mcp-gsc",
+  "repository": "https://github.com/tahaemree/mcp-gsc",
+  "keywords": [
+    "seo",
+    "google-search-console",
+    "analytics",
+    "mcp",
+    "gsc"
+  ],
   "logo": "./assets/logo.png",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json"

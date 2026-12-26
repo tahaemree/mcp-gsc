@@ -1,12 +1,7 @@
-FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim
+FROM python:3.13-slim
 WORKDIR /app
-
-# Copy dependency files first for layer caching — deps only reinstall when these change
-COPY pyproject.toml README.md ./
-RUN uv sync --no-cache --no-install-project
-
-# Copy application code
-COPY gsc_server.py .
-
-# Default to stdio transport; override with MCP_TRANSPORT=sse for remote/network use
-CMD ["uv", "run", "--no-sync", "python", "gsc_server.py"]
+COPY requirements.txt ./
+RUN python -m pip install --no-cache-dir --require-hashes --only-binary=:all: -r requirements.txt
+COPY gsc_server.py gsc_auth.py ./
+USER 65532:65532
+CMD ["python", "-B", "gsc_server.py"]

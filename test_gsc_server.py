@@ -2,47 +2,32 @@
 Tests for gsc_server.py.
 
 All Google API calls are mocked — no real credentials are needed to run these tests.
-Run with: pytest test_gsc_server.py -v
+Run with: python -m unittest -v
 """
 import asyncio
-import importlib
-import io
 import json
 import os
 import sys
-import tempfile
 import time
 import unittest
 from datetime import datetime, timedelta
-from unittest.mock import MagicMock, patch, PropertyMock
+from unittest.mock import MagicMock, patch
 
 
 # ---------------------------------------------------------------------------
 # Helpers to reload the module with a clean environment each test
 # ---------------------------------------------------------------------------
 
-# Keeps TOKEN_FILE out of the developer's real config dir, where a test that
-# reaches reauthenticate() or a token write would touch a real login.
-_TEST_CONFIG_DIR = tempfile.mkdtemp(prefix="mcp-gsc-test-")
-
-
-def _load_module(env_overrides: dict | None = None):
-    """Import gsc_server with a fresh environment."""
+def _load_module(env_overrides=None):
     env = {
-        "GSC_SKIP_OAUTH": "true",          # prevent live OAuth attempts by default
         "GSC_DATA_STATE": "all",
-        "GSC_ALLOW_DESTRUCTIVE": "false",
-        "GSC_ALLOW_WRITE": "false",
-        "GSC_CREDENTIALS": "",
-        "GSC_CONFIG_DIR": _TEST_CONFIG_DIR,
+        "GSC_PROFILE": "",
+        "GSC_CREDENTIALS_PATH": "",
+        "GSC_ALLOWED_SITES": "https://example.com/,sc-domain:example.com,sc-creator-profile:youtube.com/channel/abc123,sc-creator-profile:youtube.com/channel/abc,sc-creator-profile:twitter.com/creator",
         **(env_overrides or {}),
     }
-    writes_log = os.path.join(_TEST_CONFIG_DIR, "writes.log")
-    if os.path.exists(writes_log):
-        os.remove(writes_log)
-    with patch.dict(os.environ, env, clear=False):
-        if "gsc_server" in sys.modules:
-            del sys.modules["gsc_server"]
+    with patch.dict(os.environ, env):
+        sys.modules.pop("gsc_server", None)
         import gsc_server as mod
     return mod
 
@@ -55,255 +40,7 @@ def _text(result) -> str:
 
 
 # ---------------------------------------------------------------------------
-# TestAuth
-# ---------------------------------------------------------------------------
-
-class TestAuth(unittest.TestCase):
-
-    def test_token_loaded_from_config_dir(self):
-        """TOKEN_FILE must resolve inside the user config dir, not SCRIPT_DIR."""
-        mod = _load_module()
-        # By default, TOKEN_FILE should NOT equal os.path.join(SCRIPT_DIR, "token.json").
-        self.assertNotEqual(mod.TOKEN_FILE, os.path.join(mod.SCRIPT_DIR, "token.json"))
-
-    def test_old_token_migrated_silently(self):
-        """On first run after upgrade, a token at the old SCRIPT_DIR location is moved.
-
-        SCRIPT_DIR is derived from __file__ at module load time, so this test places a
-        real token.json in the actual SCRIPT_DIR and re-imports with a fresh GSC_CONFIG_DIR.
-        The test cleans up after itself regardless of outcome.
-        """
-        # Discover the real SCRIPT_DIR by importing once
-        if "gsc_server" in sys.modules:
-            del sys.modules["gsc_server"]
-        with patch.dict(os.environ, {"GSC_SKIP_OAUTH": "true", "GSC_DATA_STATE": "all",
-                                     "GSC_ALLOW_DESTRUCTIVE": "false"}, clear=False):
-            import gsc_server as _tmp
-        actual_script_dir = _tmp.SCRIPT_DIR
-        del sys.modules["gsc_server"]
-
-        old_token_path = os.path.join(actual_script_dir, "token.json")
-        old_token_content = '{"test": "migration_test"}'
-        preexisting_backup = None
-
-        with tempfile.TemporaryDirectory() as new_config_dir:
-            try:
-                # Back up any real existing token so we don't destroy it
-                if os.path.exists(old_token_path):
-                    preexisting_backup = old_token_path + ".test_bak"
-                    import shutil as _shutil
-                    _shutil.copy2(old_token_path, preexisting_backup)
-
-                # Place test token in old location
-                with open(old_token_path, "w") as f:
-                    f.write(old_token_content)
-
-                # Re-import with new config dir (no token there yet → migration should fire)
-                env = {
-                    "GSC_SKIP_OAUTH": "true",
-                    "GSC_DATA_STATE": "all",
-                    "GSC_ALLOW_DESTRUCTIVE": "false",
-                    "GSC_CONFIG_DIR": new_config_dir,
-                }
-                with patch.dict(os.environ, env, clear=False):
-                    import gsc_server as mod
-
-                new_token_path = os.path.join(new_config_dir, "token.json")
-                self.assertTrue(os.path.exists(new_token_path), "Token was not migrated to new location")
-                self.assertFalse(os.path.exists(old_token_path), "Old token was not removed after migration")
-                with open(new_token_path) as f:
-                    self.assertEqual(f.read(), old_token_content)
-
-            finally:
-                del sys.modules["gsc_server"]
-                # Clean up any leftover test token in SCRIPT_DIR
-                if os.path.exists(old_token_path):
-                    os.remove(old_token_path)
-                # Restore original token if it existed
-                if preexisting_backup and os.path.exists(preexisting_backup):
-                    import shutil as _shutil
-                    _shutil.move(preexisting_backup, old_token_path)
-
-    def test_expired_token_refresh_succeeds(self):
-        """If refresh succeeds, get_gsc_service_oauth returns without error."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            env = {"GSC_SKIP_OAUTH": "false", "GSC_DATA_STATE": "all",
-                   "GSC_ALLOW_DESTRUCTIVE": "false", "GSC_CONFIG_DIR": tmpdir}
-            with patch.dict(os.environ, env, clear=False):
-                if "gsc_server" in sys.modules:
-                    del sys.modules["gsc_server"]
-                import gsc_server as mod
-
-            mock_creds = MagicMock()
-            mock_creds.valid = False
-            mock_creds.expired = True
-            mock_creds.refresh_token = "refresh_token"
-            mock_creds.to_json.return_value = '{"token": "refreshed"}'
-
-            def fake_refresh(request):
-                mock_creds.valid = True
-
-            mock_creds.refresh.side_effect = fake_refresh
-
-            with patch("gsc_server.Credentials.from_authorized_user_file", return_value=mock_creds), \
-                 patch("gsc_server.build", return_value=MagicMock()), \
-                 patch.object(mod, "TOKEN_FILE", os.path.join(tmpdir, "token.json")):
-                open(os.path.join(tmpdir, "token.json"), "w").write("{}")
-                service = mod.get_gsc_service_oauth()
-                self.assertIsNotNone(service)
-
-    def test_expired_token_no_refresh_raises_runtime_error(self):
-        """When refresh fails and no secrets file, get_gsc_service_oauth raises RuntimeError."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            env = {"GSC_SKIP_OAUTH": "false", "GSC_DATA_STATE": "all",
-                   "GSC_ALLOW_DESTRUCTIVE": "false", "GSC_CONFIG_DIR": tmpdir}
-            with patch.dict(os.environ, env, clear=False):
-                if "gsc_server" in sys.modules:
-                    del sys.modules["gsc_server"]
-                import gsc_server as mod
-
-            mock_creds = MagicMock()
-            mock_creds.valid = False
-            mock_creds.expired = True
-            mock_creds.refresh_token = None  # no refresh token available
-
-            with patch("gsc_server.Credentials.from_authorized_user_file", return_value=mock_creds), \
-                 patch.object(mod, "TOKEN_FILE", os.path.join(tmpdir, "token.json")), \
-                 patch.object(mod, "OAUTH_CLIENT_SECRETS_FILE", os.path.join(tmpdir, "no_secrets.json")):
-                open(os.path.join(tmpdir, "token.json"), "w").write("{}")
-                with self.assertRaises((RuntimeError, FileNotFoundError)):
-                    mod.get_gsc_service_oauth()
-
-    def test_no_token_no_secrets_raises_file_not_found(self):
-        """With no token file and no secrets file, FileNotFoundError is raised."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            env = {"GSC_SKIP_OAUTH": "false", "GSC_DATA_STATE": "all",
-                   "GSC_ALLOW_DESTRUCTIVE": "false", "GSC_CONFIG_DIR": tmpdir}
-            with patch.dict(os.environ, env, clear=False):
-                if "gsc_server" in sys.modules:
-                    del sys.modules["gsc_server"]
-                import gsc_server as mod
-
-            with patch.object(mod, "TOKEN_FILE", os.path.join(tmpdir, "nonexistent_token.json")), \
-                 patch.object(mod, "OAUTH_CLIENT_SECRETS_FILE", os.path.join(tmpdir, "nonexistent_secrets.json")):
-                with self.assertRaises(FileNotFoundError):
-                    mod.get_gsc_service_oauth()
-
-    def test_skip_oauth_env_var(self):
-        """GSC_SKIP_OAUTH=true makes get_gsc_service skip OAuth."""
-        mod = _load_module({"GSC_SKIP_OAUTH": "true"})
-        self.assertTrue(mod.SKIP_OAUTH)
-
-    def test_gsc_credentials_path_set_but_missing_fails_fast(self):
-        """When GSC_CREDENTIALS_PATH is set but the file does not exist, get_gsc_service
-        must raise FileNotFoundError immediately with a message that names the specific
-        path AND mentions uvx — instead of silently falling through to SCRIPT_DIR/cwd
-        fallbacks that uvx users cannot reach. Regression guard for issue #25.
-        """
-        missing_path = "/tmp/definitely-does-not-exist-issue-25.json"
-        mod = _load_module({
-            "GSC_CREDENTIALS_PATH": missing_path,
-            "GSC_SKIP_OAUTH": "true",
-        })
-        with self.assertRaises(FileNotFoundError) as ctx:
-            mod.get_gsc_service()
-        msg = str(ctx.exception)
-        self.assertIn("GSC_CREDENTIALS_PATH", msg)
-        self.assertIn(missing_path, msg)
-        self.assertIn("uvx", msg.lower())
-
-    def test_credentials_error_redacts_long_values(self):
-        """A mis-substituted credential (e.g. OpenCode's {file:...} inlining a whole
-        service account JSON into GSC_CREDENTIALS_PATH) must not be echoed verbatim
-        into the error, which clients log. Regression guard for the secret leak.
-        """
-        secret = '{"type": "service_account", "private_key": "' + "k" * 2000 + '"}'
-        mod = _load_module({
-            "GSC_CREDENTIALS_PATH": secret,
-            "GSC_SKIP_OAUTH": "true",
-        })
-        with self.assertRaises(FileNotFoundError) as ctx:
-            mod.get_gsc_service()
-        msg = str(ctx.exception)
-        self.assertNotIn(secret, msg)
-        self.assertNotIn("k" * 500, msg)
-        self.assertIn("GSC_CREDENTIALS_PATH", msg)
-        self.assertIn("chars)", msg)
-
-    def test_gsc_oauth_client_secrets_file_set_but_missing_fails_fast(self):
-        """Same symmetry for OAuth: if GSC_OAUTH_CLIENT_SECRETS_FILE is set to a
-        nonexistent file, get_gsc_service must fail fast with a clear message
-        instead of silently falling through.
-        """
-        missing_path = "/tmp/definitely-does-not-exist-oauth-issue-25.json"
-        mod = _load_module({
-            "GSC_OAUTH_CLIENT_SECRETS_FILE": missing_path,
-            "GSC_SKIP_OAUTH": "false",
-        })
-        with self.assertRaises(FileNotFoundError) as ctx:
-            mod.get_gsc_service()
-        msg = str(ctx.exception)
-        self.assertIn("GSC_OAUTH_CLIENT_SECRETS_FILE", msg)
-        self.assertIn(missing_path, msg)
-        self.assertIn("uvx", msg.lower())
-
-    def test_gsc_credentials_raw_json(self):
-        """GSC_CREDENTIALS builds the service from inline JSON without touching disk."""
-        mod = _load_module({
-            "GSC_CREDENTIALS": '{"type": "service_account", "client_email": "a@b.c"}',
-            "GSC_CREDENTIALS_PATH": "/tmp/definitely-does-not-exist-pr-65.json",
-        })
-        with patch.object(mod, "POSSIBLE_CREDENTIAL_PATHS", []), \
-             patch("gsc_server.service_account.Credentials.from_service_account_info") as from_info, \
-             patch("gsc_server.build") as build:
-            self.assertIsNotNone(mod.get_gsc_service())
-        from_info.assert_called_once_with(
-            {"type": "service_account", "client_email": "a@b.c"}, scopes=mod.SCOPES
-        )
-        build.assert_called_once()
-
-    def test_gsc_credentials_raw_json_invalid_fails_fast(self):
-        """Malformed GSC_CREDENTIALS must raise a message naming the env var."""
-        mod = _load_module({"GSC_CREDENTIALS": "not json"})
-        with self.assertRaises(ValueError) as ctx:
-            mod.get_gsc_service()
-        self.assertIn("GSC_CREDENTIALS", str(ctx.exception))
-
-    def test_gsc_credentials_path_expands_tilde(self):
-        """GSC_CREDENTIALS_PATH must expand ~ so users can write ~/creds.json."""
-        mod = _load_module({"GSC_CREDENTIALS_PATH": "~/this-should-be-expanded.json"})
-        self.assertIsNotNone(mod.GSC_CREDENTIALS_PATH)
-        self.assertNotIn("~", mod.GSC_CREDENTIALS_PATH)
-        self.assertTrue(mod.GSC_CREDENTIALS_PATH.startswith(os.path.expanduser("~")))
-
-    def test_unfilled_mcpb_placeholder_means_unset(self):
-        """An MCPB host passes "${user_config.x}" through when an optional field is empty."""
-        mod = _load_module({
-            "GSC_CREDENTIALS_PATH": "${user_config.service_account_file}",
-            "GSC_OAUTH_CLIENT_SECRETS_FILE": "${user_config.oauth_client_secrets_file}",
-        })
-        self.assertIsNone(mod.GSC_CREDENTIALS_PATH)
-        self.assertFalse(mod.GSC_OAUTH_CLIENT_SECRETS_FILE_EXPLICIT)
-        self.assertEqual(mod.OAUTH_CLIENT_SECRETS_FILE, os.path.join(mod.SCRIPT_DIR, "client_secrets.json"))
-
-    def test_oauth_client_secrets_raw_json(self):
-        """GSC_OAUTH_CLIENT_SECRETS must build the flow without touching the file path."""
-        mod = _load_module({"GSC_OAUTH_CLIENT_SECRETS": '{"installed": {"client_id": "x"}}'})
-        with patch.object(mod, "InstalledAppFlow") as mock_flow_cls:
-            mod._make_oauth_flow()
-        mock_flow_cls.from_client_config.assert_called_once_with(
-            {"installed": {"client_id": "x"}}, mod.SCOPES
-        )
-        mock_flow_cls.from_client_secrets_file.assert_not_called()
-
-    def test_oauth_client_secrets_raw_json_invalid_fails_fast(self):
-        """Invalid inline JSON must name the variable, not fall through to the file."""
-        mod = _load_module({"GSC_OAUTH_CLIENT_SECRETS": "not-json"})
-        with self.assertRaisesRegex(ValueError, "GSC_OAUTH_CLIENT_SECRETS"):
-            mod._make_oauth_flow()
-
-# ---------------------------------------------------------------------------
-# Shared fixture helper
+# Mock services
 # ---------------------------------------------------------------------------
 
 def _make_service():
@@ -395,13 +132,7 @@ class TestListProperties(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result.isError)
         self.assertIn("Error", _text(result))
 
-    async def test_surfaces_real_auth_error_not_hardcoded_message(self):
-        """When auth fails with a FileNotFoundError, list_properties must surface the
-        actual exception text (e.g. the OAuth failure reason), NOT a hardcoded
-        service-account-only message. Regression guard for issue #25 comment by
-        platky: an OAuth user saw "Service account credentials file not found" even
-        though they had never configured service accounts.
-        """
+    async def test_masks_file_error(self):
         mod = _load_module()
         real_error = FileNotFoundError(
             "OAuth token is missing or expired and cannot be refreshed."
@@ -409,7 +140,7 @@ class TestListProperties(unittest.IsolatedAsyncioTestCase):
         with patch("gsc_server.get_gsc_service", side_effect=real_error):
             result = await mod.list_properties()
         self.assertTrue(result.isError)
-        self.assertIn("OAuth token is missing", _text(result))
+        self.assertNotIn("OAuth token is missing", _text(result))
         self.assertNotIn("1. Create a service account in Google Cloud Console", _text(result))
 
 
@@ -464,7 +195,7 @@ class TestGetSearchAnalytics(unittest.IsolatedAsyncioTestCase):
 
     async def test_handles_404(self):
         mod = _load_module()
-        with patch("gsc_server.get_gsc_service", side_effect=Exception("404")):
+        with patch("gsc_server.get_gsc_service", side_effect=mod.HttpError(MagicMock(status=404), b"{}")):
             result = await mod.get_search_analytics("https://example.com/")
         self.assertTrue(result.isError)
         self.assertIn("not found", _text(result).lower())
@@ -491,7 +222,7 @@ class TestGetSiteDetails(unittest.IsolatedAsyncioTestCase):
 
     async def test_handles_404(self):
         mod = _load_module()
-        with patch("gsc_server.get_gsc_service", side_effect=Exception("404")):
+        with patch("gsc_server.get_gsc_service", side_effect=mod.HttpError(MagicMock(status=404), b"{}")):
             result = await mod.get_site_details("https://example.com/")
         self.assertTrue(result.isError)
         self.assertIn("Error", _text(result))
@@ -761,7 +492,7 @@ class TestCheckIndexingIssues(unittest.IsolatedAsyncioTestCase):
         def _inspect(body=None):
             call = MagicMock()
             if body["inspectionUrl"].endswith("/err/"):
-                call.execute.side_effect = Exception("429 Quota exceeded")
+                call.execute.side_effect = mod.HttpError(MagicMock(status=429), b"{}")
             elif body["inspectionUrl"].endswith("/empty/"):
                 call.execute.return_value = {}
             else:
@@ -1170,409 +901,6 @@ class TestGetSitemapDetails(unittest.IsolatedAsyncioTestCase):
 # TestSafetyGuards
 # ---------------------------------------------------------------------------
 
-class TestSafetyGuards(unittest.IsolatedAsyncioTestCase):
-
-    async def test_add_site_blocked_by_default(self):
-        mod = _load_module({"GSC_ALLOW_DESTRUCTIVE": "false"})
-        result = await mod.add_site("https://newsite.com/")
-        self.assertTrue(result.isError)
-        self.assertIn("Safety", _text(result))
-
-    async def test_delete_site_blocked_by_default(self):
-        mod = _load_module({"GSC_ALLOW_DESTRUCTIVE": "false"})
-        result = await mod.delete_site("https://newsite.com/")
-        self.assertTrue(result.isError)
-        self.assertIn("Safety", _text(result))
-
-    async def test_delete_sitemap_blocked_by_default(self):
-        mod = _load_module({"GSC_ALLOW_DESTRUCTIVE": "false"})
-        result = await mod.delete_sitemap("https://example.com/", "https://example.com/sitemap.xml")
-        self.assertTrue(result.isError)
-        self.assertIn("Safety", _text(result))
-
-    async def test_add_site_allowed_when_flag_set(self):
-        mod = _load_module({"GSC_ALLOW_DESTRUCTIVE": "true"})
-        service = _make_service()
-        service.sites().add().execute.return_value = {}
-        with patch("gsc_server.get_gsc_service", return_value=service):
-            result = await mod.add_site("https://newsite.com/")
-        self.assertNotIn("Safety", result)
-
-    async def test_delete_site_allowed_when_flag_set(self):
-        mod = _load_module({"GSC_ALLOW_DESTRUCTIVE": "true"})
-        service = _make_service()
-        service.sites().delete().execute.return_value = {}
-        with patch("gsc_server.get_gsc_service", return_value=service):
-            result = await mod.delete_site("https://example.com/")
-        self.assertNotIn("Safety", result)
-
-    async def test_delete_sitemap_allowed_when_flag_set(self):
-        mod = _load_module({"GSC_ALLOW_DESTRUCTIVE": "true"})
-        service = _make_service()
-        service.sitemaps().delete().execute.return_value = {}
-        with patch("gsc_server.get_gsc_service", return_value=service):
-            result = await mod.delete_sitemap("https://example.com/", "https://example.com/sitemap.xml")
-        self.assertNotIn("Safety", result)
-
-
-# ---------------------------------------------------------------------------
-# TestFilePermissions (#70) and TestDnsRebinding (#68)
-# ---------------------------------------------------------------------------
-
-@unittest.skipIf(os.name == "nt", "POSIX permission bits")
-class TestFilePermissions(unittest.TestCase):
-
-    def _mode(self, path):
-        return os.stat(path).st_mode & 0o777
-
-    def test_write_token_is_private_and_replaces_loose_file(self):
-        mod = _load_module()
-        with open(mod.TOKEN_FILE, "w") as f:
-            f.write("old")
-        os.chmod(mod.TOKEN_FILE, 0o644)
-        creds = MagicMock()
-        creds.to_json.return_value = '{"token": "new"}'
-        try:
-            mod._write_token(creds)
-            self.assertEqual(self._mode(mod.TOKEN_FILE), 0o600)
-            with open(mod.TOKEN_FILE) as f:
-                self.assertEqual(f.read(), '{"token": "new"}')
-            self.assertFalse(os.path.exists(mod.TOKEN_FILE + ".tmp"))
-        finally:
-            os.remove(mod.TOKEN_FILE)
-
-    def test_existing_loose_token_is_tightened_on_import(self):
-        token = os.path.join(_TEST_CONFIG_DIR, "token.json")
-        with open(token, "w") as f:
-            f.write("{}")
-        os.chmod(token, 0o644)
-        try:
-            _load_module()
-            self.assertEqual(self._mode(token), 0o600)
-        finally:
-            os.remove(token)
-
-    def test_writes_log_is_private(self):
-        mod = _load_module()
-        mod._log_write("submit_sitemap", {}, "dry_run")
-        self.assertEqual(self._mode(mod.WRITES_LOG), 0o600)
-
-    def test_new_config_dir_is_private(self):
-        new_dir = os.path.join(tempfile.mkdtemp(prefix="mcp-gsc-test-"), "cfg")
-        _load_module({"GSC_CONFIG_DIR": new_dir})
-        self.assertEqual(self._mode(new_dir), 0o700)
-
-
-class TestDnsRebinding(unittest.TestCase):
-
-    def _run_main(self, host):
-        mod = _load_module()
-        with patch.dict(os.environ, {"MCP_TRANSPORT": "sse", "MCP_HOST": host}), \
-             patch.object(mod.mcp, "run"):
-            mod.main()
-        return mod.mcp.settings.transport_security
-
-    def test_protection_stays_on_for_loopback(self):
-        for host in ("127.0.0.1", "localhost"):
-            with self.subTest(host=host):
-                self.assertTrue(self._run_main(host).enable_dns_rebinding_protection)
-
-    def test_protection_off_for_remote_bind(self):
-        with self.assertLogs(level="WARNING") as logs:
-            security = self._run_main("0.0.0.0")
-        self.assertFalse(security.enable_dns_rebinding_protection)
-        self.assertIn("no authentication", "\n".join(logs.output))
-
-
-# ---------------------------------------------------------------------------
-# TestAllowWrite (GSC_ALLOW_WRITE, from PR #71)
-# ---------------------------------------------------------------------------
-
-class TestAllowWrite(unittest.IsolatedAsyncioTestCase):
-
-    SITE = "https://example.com/"
-    SITEMAP = "https://example.com/sitemap.xml"
-
-    def test_readonly_scope_by_default(self):
-        mod = _load_module()
-        self.assertEqual(mod.SCOPES, mod.READONLY_SCOPES)
-
-    def test_write_scope_with_allow_write(self):
-        mod = _load_module({"GSC_ALLOW_WRITE": "true"})
-        self.assertEqual(mod.SCOPES, mod.WRITE_SCOPES)
-        self.assertFalse(mod.ALLOW_DESTRUCTIVE)
-
-    def test_destructive_implies_write(self):
-        mod = _load_module({"GSC_ALLOW_DESTRUCTIVE": "true"})
-        self.assertTrue(mod.ALLOW_WRITE)
-        self.assertEqual(mod.SCOPES, mod.WRITE_SCOPES)
-
-    async def test_submit_sitemap_blocked_by_default(self):
-        mod = _load_module()
-        with patch("gsc_server.get_gsc_service") as get_service:
-            result = await mod.submit_sitemap(self.SITE, self.SITEMAP)
-        get_service.assert_not_called()
-        self.assertTrue(result.isError)
-        self.assertIn("GSC_ALLOW_WRITE", _text(result))
-        self.assertEqual(_write_log(mod)[-1]["outcome"], "blocked")
-
-    async def test_submit_allowed_but_delete_blocked_with_allow_write(self):
-        mod = _load_module({"GSC_ALLOW_WRITE": "true"})
-        service = _make_service()
-        service.sitemaps().submit().execute.return_value = {}
-        service.sitemaps().get().execute.return_value = {}
-        with patch("gsc_server.get_gsc_service", return_value=service):
-            submitted = await mod.submit_sitemap(self.SITE, self.SITEMAP)
-        self.assertIn("Successfully submitted", submitted)
-        for result in (
-            await mod.delete_sitemap(self.SITE, self.SITEMAP),
-            await mod.delete_site(self.SITE),
-            await mod.add_site(self.SITE),
-        ):
-            self.assertTrue(result.isError)
-            self.assertIn("Safety", _text(result))
-
-    async def test_dry_run_names_the_missing_flag(self):
-        mod = _load_module()
-        submit = json.loads(await mod.submit_sitemap(self.SITE, self.SITEMAP, dry_run=True))
-        delete = json.loads(await mod.delete_sitemap(self.SITE, self.SITEMAP, dry_run=True))
-        self.assertIn("GSC_ALLOW_WRITE=true", submit["note"])
-        self.assertIn("GSC_ALLOW_DESTRUCTIVE=true", delete["note"])
-        mod = _load_module({"GSC_ALLOW_WRITE": "true"})
-        submit = json.loads(await mod.submit_sitemap(self.SITE, self.SITEMAP, dry_run=True))
-        self.assertNotIn("requires", submit["note"])
-
-
-# ---------------------------------------------------------------------------
-# TestSafeWrites
-# ---------------------------------------------------------------------------
-
-def _write_log(mod) -> list:
-    if not os.path.exists(mod.WRITES_LOG):
-        return []
-    with open(mod.WRITES_LOG) as f:
-        return [json.loads(line) for line in f]
-
-
-class TestSafeWrites(unittest.IsolatedAsyncioTestCase):
-
-    SITE = "https://example.com/"
-    SITEMAP = "https://example.com/sitemap.xml"
-
-    async def test_dry_run_never_calls_the_api(self):
-        for destructive in ("false", "true"):
-            mod = _load_module({"GSC_ALLOW_DESTRUCTIVE": destructive})
-            with patch("gsc_server.get_gsc_service") as get_service:
-                results = {
-                    "add_site": await mod.add_site(self.SITE, dry_run=True),
-                    "delete_site": await mod.delete_site(self.SITE, dry_run=True),
-                    "submit_sitemap": await mod.submit_sitemap(self.SITE, self.SITEMAP, dry_run=True),
-                    "delete_sitemap": await mod.delete_sitemap(self.SITE, self.SITEMAP, dry_run=True),
-                }
-            get_service.assert_not_called()
-            for tool, result in results.items():
-                data = json.loads(result)
-                self.assertTrue(data["dry_run"], tool)
-                self.assertEqual(data["tool"], tool)
-            self.assertEqual(
-                json.loads(results["delete_sitemap"])["request"],
-                {
-                    "method": "DELETE",
-                    "url": "https://searchconsole.googleapis.com/webmasters/v3/sites/"
-                           "https%3A%2F%2Fexample.com%2F/sitemaps/https%3A%2F%2Fexample.com%2Fsitemap.xml",
-                },
-            )
-            self.assertEqual(json.loads(results["add_site"])["request"]["method"], "PUT")
-            blocked_note = "GSC_ALLOW_DESTRUCTIVE" in json.loads(results["delete_site"])["note"]
-            self.assertEqual(blocked_note, destructive == "false")
-            self.assertNotIn("GSC_ALLOW_DESTRUCTIVE", json.loads(results["submit_sitemap"])["note"])
-            self.assertEqual([e["outcome"] for e in _write_log(mod)], ["dry_run"] * 4)
-
-    async def test_manage_sitemaps_passes_dry_run(self):
-        mod = _load_module()
-        with patch("gsc_server.get_gsc_service") as get_service:
-            result = await mod.manage_sitemaps(self.SITE, "delete", self.SITEMAP, dry_run=True)
-        get_service.assert_not_called()
-        self.assertTrue(json.loads(result)["dry_run"])
-
-    async def test_writes_are_logged_with_outcome(self):
-        mod = _load_module({"GSC_ALLOW_DESTRUCTIVE": "false", "GSC_ALLOW_WRITE": "true"})
-        await mod.delete_site(self.SITE)
-        service = _make_service()
-        service.sitemaps().submit().execute.side_effect = Exception("quota")
-        with patch("gsc_server.get_gsc_service", return_value=service):
-            failed = await mod.submit_sitemap(self.SITE, self.SITEMAP)
-        self.assertTrue(failed.isError)
-        service.sitemaps().submit().execute.side_effect = None
-        service.sitemaps().submit().execute.return_value = {}
-        with patch("gsc_server.get_gsc_service", return_value=service):
-            await mod.submit_sitemap(self.SITE, self.SITEMAP)
-
-        log = _write_log(mod)
-        self.assertEqual([e["outcome"] for e in log], ["blocked", "error", "success"])
-        self.assertEqual(log[0]["tool"], "delete_site")
-        self.assertEqual(log[0]["args"], {"site_url": self.SITE})
-        self.assertIn("quota", log[1]["detail"])
-        self.assertEqual(
-            log[2]["args"], {"site_url": self.SITE, "sitemap_url": self.SITEMAP, "force": False}
-        )
-        self.assertFalse(log[2]["dry_run"])
-        self.assertIn("time", log[2])
-
-    async def test_repeat_submit_within_24h_is_skipped(self):
-        mod = _load_module({"GSC_ALLOW_WRITE": "true"})
-        service = _make_service()
-        service.sitemaps().submit().execute.return_value = {}
-        submit = service.sitemaps().submit()
-        with patch("gsc_server.get_gsc_service", return_value=service):
-            await mod.submit_sitemap(self.SITE, self.SITEMAP)
-            calls_after_first = submit.execute.call_count
-            repeat = await mod.submit_sitemap(self.SITE, self.SITEMAP)
-            self.assertEqual(submit.execute.call_count, calls_after_first)
-            forced = await mod.submit_sitemap(self.SITE, self.SITEMAP, force=True)
-            other = await mod.submit_sitemap(self.SITE, "https://example.com/other.xml")
-
-        self.assertIsInstance(repeat, str)
-        data = json.loads(repeat)
-        self.assertTrue(data["skipped"])
-        self.assertIn("force=true", data["note"])
-        self.assertIn("Successfully submitted", forced)
-        self.assertIn("Successfully submitted", other)
-        self.assertEqual(submit.execute.call_count, calls_after_first + 2)
-        self.assertEqual(
-            [e["outcome"] for e in _write_log(mod)], ["success", "skipped", "success", "success"]
-        )
-
-    async def test_submit_older_than_24h_is_sent(self):
-        mod = _load_module({"GSC_ALLOW_WRITE": "true"})
-        old = (datetime.now(mod.timezone.utc) - timedelta(hours=25)).isoformat(timespec="seconds")
-        with open(mod.WRITES_LOG, "w") as f:
-            f.write(json.dumps({
-                "time": old, "tool": "submit_sitemap", "outcome": "success", "dry_run": False,
-                "args": {"site_url": self.SITE, "sitemap_url": self.SITEMAP, "force": False},
-            }) + "\n")
-        service = _make_service()
-        service.sitemaps().submit().execute.return_value = {}
-        with patch("gsc_server.get_gsc_service", return_value=service):
-            result = await mod.submit_sitemap(self.SITE, self.SITEMAP)
-        self.assertIn("Successfully submitted", result)
-
-
-# ---------------------------------------------------------------------------
-# TestReauthenticate
-# ---------------------------------------------------------------------------
-
-class TestReauthenticate(unittest.IsolatedAsyncioTestCase):
-
-    async def test_deletes_token_file(self):
-        with tempfile.TemporaryDirectory() as tmpdir:
-            token_path = os.path.join(tmpdir, "token.json")
-            open(token_path, "w").write('{"old": "token"}')
-            secrets_path = os.path.join(tmpdir, "secrets.json")
-            open(secrets_path, "w").write("{}")
-
-            mod = _load_module()
-
-            mock_creds = MagicMock()
-            mock_creds.to_json.return_value = '{"token": "new"}'
-
-            with patch.object(mod, "TOKEN_FILE", token_path), \
-                 patch.object(mod, "OAUTH_CLIENT_SECRETS_FILE", secrets_path), \
-                 patch("gsc_server.InstalledAppFlow") as mock_flow_cls:
-                mock_flow = MagicMock()
-                mock_flow.run_local_server.return_value = mock_creds
-                mock_flow_cls.from_client_secrets_file.return_value = mock_flow
-                result = await mod.reauthenticate()
-
-            self.assertIn("Successfully authenticated", result)
-            self.assertIn("Previous session deleted", result)
-            self.assertTrue(os.path.exists(token_path))
-
-    async def test_uses_inline_client_secrets_when_no_file(self):
-        with tempfile.TemporaryDirectory() as tmpdir:
-            token_path = os.path.join(tmpdir, "token.json")
-            mod = _load_module()
-
-            mock_creds = MagicMock()
-            mock_creds.to_json.return_value = '{"token": "new"}'
-
-            with patch.object(mod, "TOKEN_FILE", token_path), \
-                 patch.object(mod, "OAUTH_CLIENT_SECRETS_FILE", os.path.join(tmpdir, "missing.json")), \
-                 patch.object(mod, "GSC_OAUTH_CLIENT_SECRETS_JSON", '{"installed": {"client_id": "x"}}'), \
-                 patch("gsc_server.InstalledAppFlow") as mock_flow_cls:
-                mock_flow = MagicMock()
-                mock_flow.run_local_server.return_value = mock_creds
-                mock_flow_cls.from_client_config.return_value = mock_flow
-                result = await mod.reauthenticate()
-
-            self.assertIn("Successfully authenticated", result)
-            mock_flow_cls.from_client_secrets_file.assert_not_called()
-
-    async def test_returns_error_when_no_secrets_file(self):
-        with tempfile.TemporaryDirectory() as tmpdir:
-            token_path = os.path.join(tmpdir, "token.json")
-            with open(token_path, "w") as f:
-                f.write('{"token": "keep-me"}')
-            mod = _load_module()
-            with patch.object(mod, "TOKEN_FILE", token_path), \
-                 patch.object(mod, "OAUTH_CLIENT_SECRETS_FILE", os.path.join(tmpdir, "no_secrets.json")):
-                result = await mod.reauthenticate()
-            self.assertTrue(result.isError)
-            self.assertIn("Error", _text(result))
-            self.assertTrue(os.path.exists(token_path), "A failed reauthenticate must keep the working token")
-
-    async def test_abandoned_login_keeps_token(self):
-        with tempfile.TemporaryDirectory() as tmpdir:
-            token_path = os.path.join(tmpdir, "token.json")
-            secrets_path = os.path.join(tmpdir, "client_secrets.json")
-            for path in (token_path, secrets_path):
-                with open(path, "w") as f:
-                    f.write("{}")
-            mod = _load_module()
-            with patch.object(mod, "TOKEN_FILE", token_path), \
-                 patch.object(mod, "OAUTH_CLIENT_SECRETS_FILE", secrets_path), \
-                 patch("gsc_server.InstalledAppFlow") as mock_flow_cls:
-                mock_flow_cls.from_client_secrets_file.return_value.run_local_server.side_effect = (
-                    RuntimeError("browser closed")
-                )
-                result = await mod.reauthenticate()
-            self.assertTrue(result.isError)
-            self.assertTrue(os.path.exists(token_path))
-
-
-# ---------------------------------------------------------------------------
-# TestStdoutClean
-# ---------------------------------------------------------------------------
-
-class TestStdoutClean(unittest.TestCase):
-
-    def test_auth_fallback_does_not_write_to_stdout(self):
-        """get_gsc_service must not print() to stdout on OAuth failure (prevents MCP corruption)."""
-        mod = _load_module({"GSC_SKIP_OAUTH": "false"})
-
-        captured = io.StringIO()
-        old_stdout = sys.stdout
-        sys.stdout = captured
-
-        try:
-            with patch("gsc_server.get_gsc_service_oauth", side_effect=RuntimeError("no token")), \
-                 patch("gsc_server.service_account.Credentials.from_service_account_file",
-                        side_effect=Exception("no file")):
-                try:
-                    mod.get_gsc_service()
-                except Exception:
-                    pass
-        finally:
-            sys.stdout = old_stdout
-
-        stdout_output = captured.getvalue()
-        self.assertEqual(stdout_output, "", f"Unexpected stdout: {stdout_output!r}")
-
-
-# ---------------------------------------------------------------------------
-# TestToolSchemas
-# ---------------------------------------------------------------------------
-
 class TestToolSchemas(unittest.IsolatedAsyncioTestCase):
 
     async def test_none_defaults_accept_null(self):
@@ -1861,7 +1189,7 @@ class TestDiagnoseTrafficDrop(unittest.IsolatedAsyncioTestCase):
         with patch("gsc_server.get_gsc_service", side_effect=Exception("boom")):
             result = await mod.diagnose_traffic_drop("sc-domain:example.com")
         self.assertTrue(result.isError)
-        self.assertIn("boom", _text(result))
+        self.assertNotIn("boom", _text(result))
 
 
 class TestToolErrorFlag(unittest.IsolatedAsyncioTestCase):
@@ -1873,7 +1201,7 @@ class TestToolErrorFlag(unittest.IsolatedAsyncioTestCase):
             result = await mod.mcp.call_tool("list_properties", {})
         self.assertTrue(result.isError)
         text = result.content[0].text
-        self.assertEqual(text, "Error retrieving properties: API error")
+        self.assertNotIn("API error", text)
         self.assertNotIn("Error executing tool", text)
         self.assertEqual(result.structuredContent["result"], text)
 
@@ -1887,33 +1215,6 @@ class TestToolErrorFlag(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(direct, str)
         self.assertIn("No Search Console properties", direct)
         self.assertFalse(getattr(via_mcp, "isError", False))
-
-
-class TestCredentialFileTypes(unittest.TestCase):
-
-    def _write(self, tmpdir, payload):
-        path = os.path.join(tmpdir, "creds.json")
-        with open(path, "w") as f:
-            json.dump(payload, f)
-        return path
-
-    def test_service_account_key_uses_service_account_loader(self):
-        mod = _load_module()
-        with tempfile.TemporaryDirectory() as tmpdir:
-            path = self._write(tmpdir, {"type": "service_account"})
-            with patch.object(mod.service_account.Credentials, "from_service_account_file", return_value="sa") as sa, \
-                 patch.object(mod.google.auth, "load_credentials_from_file") as generic:
-                self.assertEqual(mod._load_credentials_file(path), "sa")
-            sa.assert_called_once_with(path, scopes=mod.SCOPES)
-            generic.assert_not_called()
-
-    def test_impersonated_adc_file_uses_generic_loader(self):
-        mod = _load_module()
-        with tempfile.TemporaryDirectory() as tmpdir:
-            path = self._write(tmpdir, {"type": "impersonated_service_account"})
-            with patch.object(mod.google.auth, "load_credentials_from_file", return_value=("imp", None)) as generic:
-                self.assertEqual(mod._load_credentials_file(path), "imp")
-            generic.assert_called_once_with(path, scopes=mod.SCOPES)
 
 
 def _bodies(service) -> list:
@@ -2217,15 +1518,9 @@ class TestPlatformProperties(unittest.IsolatedAsyncioTestCase):
             "get_sitemaps": lambda: mod.get_sitemaps(PLATFORM),
             "list_sitemaps_enhanced": lambda: mod.list_sitemaps_enhanced(PLATFORM),
             "get_sitemap_details": lambda: mod.get_sitemap_details(PLATFORM, sitemap),
-            "submit_sitemap": lambda: mod.submit_sitemap(PLATFORM, sitemap),
-            "submit_sitemap dry run": lambda: mod.submit_sitemap(PLATFORM, sitemap, dry_run=True),
-            "delete_sitemap": lambda: mod.delete_sitemap(PLATFORM, sitemap),
-            "manage_sitemaps": lambda: mod.manage_sitemaps(PLATFORM, "list"),
             "inspect_url_enhanced": lambda: mod.inspect_url_enhanced(PLATFORM, "https://youtube.com/watch?v=1"),
             "batch_url_inspection": lambda: mod.batch_url_inspection(PLATFORM, "https://youtube.com/watch?v=1"),
             "check_indexing_issues": lambda: mod.check_indexing_issues(PLATFORM, "https://youtube.com/watch?v=1"),
-            "add_site": lambda: mod.add_site(PLATFORM),
-            "delete_site": lambda: mod.delete_site(PLATFORM),
         }
         for name, call in calls.items():
             with self.subTest(name):

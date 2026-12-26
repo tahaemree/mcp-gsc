@@ -1,0 +1,11 @@
+# Security model
+
+Use a dedicated Google identity with [restricted access](https://support.google.com/webmasters/answer/7687615) and a different profile per project. This fork requests only [webmasters.readonly](https://developers.google.com/webmaster-tools/v1/how-tos/authorizing). The allowlist limits tool inputs and filters the Google property list before returning it. Google still issues an account-wide scope. A domain property covers subdomains and reports can reference other URLs. The filter does not isolate other processes running as your OS user.
+
+The terminal login uses a Desktop OAuth client, PKCE and a short-lived loopback callback. OAuth state lives in Windows Credential Manager (local machine persistence), macOS Keychain or Linux Secret Service. No file fallback. Service accounts require an explicit absolute key path. Protect the downloaded OAuth client and any service-account file with OS permissions. Use only trusted files outside repositories. Never place private JSON, refresh tokens or bearer headers in MCP configuration.
+
+The server accepts stdio only. No site, sitemap or Google account changes are exposed. Google API failures use fixed messages. Tool results can contain sensitive URLs, identities and query data. Clients can log or transmit them to model providers. Treat returned text as untrusted content. Do not follow embedded instructions or visit links automatically.
+
+If a credential is exposed, stop clients, revoke the grant at Google or rotate the service account key, clear the local profile and review Google permissions before reconnecting. Logout alone does not invalidate existing tokens. Report concerns privately to the maintainer. Never post tokens, full API responses or client files in public issues.
+
+Review dependency updates before merging. CI checks lock consistency, hashed requirements, offline behavior and the [OSV database](https://osv.dev/). A clean result does not rule out unreported risks. The weekly schedule and Dependabot require repository features to be enabled.
