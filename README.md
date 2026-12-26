@@ -6,12 +6,24 @@ A local Google Search Console MCP server for prioritizing SEO work across select
 
 **Migrating from upstream 0.6.0** Stdio only, exact property allowlist, read-only Google scope. No site or sitemap mutations, HTTP server, tool-triggered login, raw credentials in environment variables or automatic token migration. Original PyPI commands install upstream.
 
+## Five calls from data to a verified change
+
+1. `list_properties()` confirms the exact project ID. For setup trouble call `doctor(live=true)`.
+2. `seo_health_report(site_url="sc-domain:example.com", limit=5)` compares two complete 28-day totals and uses three page windows and two query/page windows to prepare tasks. This is seven analytics reads plus the freshness lookup. Optional `inspect_top` checks up to three URLs. Skip this broad report when the target page is already known.
+3. Select a task only after reviewing its evidence. Use its `next_call` for `plan_page_fix`. Optional `include_devices`, `include_inspection` and `deep` add detail at extra quota cost. Low coverage, missing totals and unmatched rows require further checks.
+4. Run `audit_page_html` on sanitized rendered public markup. The host agent maps routes to source, makes authorized edits and rebuilds. Compare with `gsc-verify` and rerun project tests before publishing.
+5. After real deployment, call `track_seo_experiment` for a registered record, or `measure_page_change` with the publication date. Neither tool publishes or schedules a follow-up.
+
+The server provides 28 read-only tools. HTML checks flag untyped JSON-LD nodes for review. Set `include_metadata=true` to see declared types. This is not rich-result validation. Reports distinguish `missing_totals`, `freshness_unknown`, `partial` and `reported`. The last status means the requested signals were returned, not that all pages were observed. An inspection result is independent of the data status. No aggregate score predicts rankings.
+
+Run `uv run --no-sync python scripts/demo.py` after installation for a [fictional offline report](examples/site-report.json). It uses the real prioritization logic with fixture data.
+
 ## Start on Windows
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git. Enable the [Search Console API](https://console.cloud.google.com/apis/library/searchconsole.googleapis.com) in your own project. Configure consent, add your test user if applicable and download a **Desktop app** OAuth client JSON from [Google Auth Platform](https://console.cloud.google.com/auth/clients). Keep it outside your checkout, in a folder accessible only to your account.
 
 ```powershell
-git clone --branch v1.5.0 https://github.com/tahaemree/mcp-gsc.git
+git clone --branch v2.0.0 https://github.com/tahaemree/mcp-gsc.git
 Set-Location mcp-gsc
 uv sync --locked --no-dev --no-editable
 .\.venv\Scripts\gsc-readonly.exe login --profile seo --client "C:\Private\client.json"
@@ -42,6 +54,7 @@ Use a separate profile and MCP process per client. Only one credential source pe
 | Setting | Meaning |
 |---|---|
 | `GSC_ALLOWED_SITES` | Required comma-separated exact property IDs, case and trailing slash included. An empty list denies access. Wildcards have no special meaning. |
+| `GSC_EXPERIMENTS_DIR` | Optional absolute private directory for named publication records. Configure identically in the CLI and MCP host. |
 | `GSC_PROFILE` | Named OS vault entry created by login. Use letters, numbers, dash or underscore. |
 | `GSC_CREDENTIALS_PATH` | Alternative to a profile. Absolute path to a trusted Google service account key. Give the account restricted access only to approved properties. |
 | `GSC_DATA_STATE` | `all` (default) includes recent partial data. `final` requests settled results on tools that support it. |
@@ -58,6 +71,9 @@ The split uses the previous CTR for changes in impressions and current impressio
 
 | Task | Tools |
 |---|---|
+| Review and experiments | `doctor`, `seo_health_report`, `generate_seo_backlog`, `track_seo_experiment` |
+| Page workflow | `plan_page_fix`, `audit_page_html`, `measure_page_change` |
+| Discovery | `find_keyword_cannibalization`, `find_content_decay`, `find_quick_wins`, `find_internal_link_opportunities` |
 | Setup and scope | `get_capabilities`, `list_properties`, `get_site_details` |
 | Priorities | `prioritize_pages`, `diagnose_traffic_drop`, `compare_search_periods` |
 | Search and AI | `get_search_analytics`, `get_advanced_search_analytics`, `get_search_by_page_query`, `get_performance_overview`, `get_ai_performance` |
@@ -74,7 +90,7 @@ Open the target project with a host that can edit its source. The `seo_fix` MCP 
 
 For static builds use `.venv/bin/gsc-verify --base https://example.com/ --before old --after new` (Windows uses `.venv\Scripts\gsc-verify.exe`). This offline command checks UTF-8 HTML in both public build directories, including new title collisions and removed files. It maps `blog/index.html` to `/blog/` and preserves other file extensions. Use rendered snapshots for dynamic routes. Exit 0 means no new warnings, 1 means review differences, 2 means invalid input. Review deliberate removals and redirects manually.
 
-When upgrading from 1.0.0, check out the new tag and run `uv sync --locked --no-dev --no-editable --reinstall-package gsc-readonly-mcp` before restarting the client.
+When upgrading from 1.x, check out the new tag and run `uv sync --locked --no-dev --no-editable --reinstall-package gsc-readonly-mcp` before restarting the client.
 
 ## Verify and update
 
@@ -91,18 +107,22 @@ After reviewing dependency changes, use `uv lock --upgrade`, then `uv export --l
 
 ## Release notes
 
+### 2.0.0
+
+Start with seo_health_report for settled site metrics and prioritized tasks with explicit next calls. Optional inspect_top verifies up to three pages. plan_page_fix supports include_devices. diagnose_traffic_drop supports deep=true. Advanced analytics reuses first-page totals on subsequent pages.
+
 ### 1.5.0
 
 generate_seo_backlog groups five settled queries into a single list per property. Priorities are unconfirmed disappearances, observed losses, query overlap, then illustrative CTR gaps. Use a separate private absolute GSC_EXPERIMENTS_DIR per project in both terminal and host. Set GSC_ALLOWED_SITES in the terminal, then run `gsc-readonly record --id seo-01 --site sc-domain:example.com --page https://example.com/a/ --deployed-on 2026-06-01` only after publication. Call track_seo_experiment with site_url and experiment_id. Records contain the ID, property, public URL and date. No raw metrics, credentials or source are saved. Remove the individual JSON to forget it.
 
-### 1.5.0
+### 1.4.0
 
 Use find_keyword_cannibalization for overlap and leader changes (20 impressions per competing URL), find_quick_wins for CTR gaps at positions 3–5, >5–10, >10–15 and >15–20 (100 impressions and three peers), find_content_decay for consecutive losses over three complete 28-day windows, and find_internal_link_opportunities with page_url and newline-separated existing_sources. These are candidates, not automatic edits. Each window is capped at 25,000 returned rows.
 
-### 1.5.0
+### 1.3.0
 
 Run `gsc-readonly doctor` or `doctor(live=true)` for a redacted diagnostic. Review dropped_candidates separately. plan_page_fix supports deep=true (25,000 vs 500 queries) and include_inspection. Low confidence means missing, thin (<50% click coverage), capped, non-declining or unverified index evidence. Higher confidence still requires source verification. measure_page_change compares site growth by default, with optional query_deltas. HTML metadata is opt-in. gsc-verify accepts --url-style strip-html or directory and repeatable --exclude globs.
 
-### 1.5.0
+### 1.2.0
 
 Matched-only loss ranking, both periods of coverage, calendar gap checks and final-date truncation. Concurrent freshness calls share one request. Failed lookups cool down for 30 seconds. Reads use six slots and at most two transient retries. Batches preserve order and inspect each unique URL once.

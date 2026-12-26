@@ -47,6 +47,8 @@ class _Page(HTMLParser):
         self.noindex = False
         self.missing_alt = 0
         self.invalid_json = 0
+        self.untyped_json = 0
+        self.schema_types = set()
         self.capture = None
         self.parts = []
         self.base = None
@@ -102,7 +104,23 @@ class _Page(HTMLParser):
         self.capture = None
         if tag == "script":
             try:
-                json.loads(text)
+                data = json.loads(text)
+                nodes = data if isinstance(data, list) else [data]
+                for node in nodes:
+                    if not isinstance(node, dict):
+                        self.untyped_json += 1
+                        continue
+                    graph = node.get("@graph")
+                    entities = graph if isinstance(graph, list) else [node]
+                    for entity in entities:
+                        kind = entity.get("@type") if isinstance(entity, dict) else None
+                        types = kind if isinstance(kind, list) else [kind]
+                        valid = [
+                            t[:100] for t in types if isinstance(t, str) and t.strip()
+                        ]
+                        if not valid:
+                            self.untyped_json += 1
+                        self.schema_types.update(valid)
             except (ValueError, RecursionError):
                 self.invalid_json += 1
         elif tag == "title":
@@ -165,6 +183,11 @@ def inspect_markup(page_url, html, include_metadata=False):
     ]:
         if len(values) != 1 or not values[0]:
             add(key + "_review", advice)
+    if page.untyped_json:
+        add(
+            "json_ld_type_review",
+            "Check untyped JSON-LD nodes. A reference can intentionally omit @type.",
+        )
     if page.invalid_json:
         add(
             "invalid_json_ld",
@@ -176,6 +199,7 @@ def inspect_markup(page_url, html, include_metadata=False):
             "Describe informative images and use empty alt for decorative images.",
         )
     metadata = {
+        "schema_types": sorted(page.schema_types)[:30],
         "resolved_canonical": canonical,
         "robots": sorted(page.robots),
         **{
@@ -195,6 +219,7 @@ def inspect_markup(page_url, html, include_metadata=False):
             "descriptions": len(page.descriptions),
             "h1": len(page.headings),
             "canonical": len(page.canonicals),
+            "untyped_json_ld": page.untyped_json,
             "invalid_json_ld": page.invalid_json,
             "images_without_alt": page.missing_alt,
         },

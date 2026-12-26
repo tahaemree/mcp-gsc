@@ -1,3 +1,7 @@
+# GSC Read Only 2.0.0
+
+Start with seo_health_report for settled site metrics and prioritized tasks with explicit next calls. Optional inspect_top verifies up to three pages. plan_page_fix supports include_devices. diagnose_traffic_drop supports deep=true. Advanced analytics reuses first-page totals on subsequent pages.
+
 # GSC Read Only 1.5.0
 
 generate_seo_backlog groups five settled queries into a single list per property. Priorities are unconfirmed disappearances, observed losses, query overlap, then illustrative CTR gaps. Use a separate private absolute GSC_EXPERIMENTS_DIR per project in both terminal and host. Set GSC_ALLOWED_SITES in the terminal, then run `gsc-readonly record --id seo-01 --site sc-domain:example.com --page https://example.com/a/ --deployed-on 2026-06-01` only after publication. Call track_seo_experiment with site_url and experiment_id. Records contain the ID, property, public URL and date. No raw metrics, credentials or source are saved. Remove the individual JSON to forget it.

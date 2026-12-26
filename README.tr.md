@@ -1,6 +1,18 @@
-# GSC Read Only 1.5.0
+# GSC Read Only 2.0.0
 
 Google Search Console verilerini Claude veya Codex ile incelemek için yerel MCP sunucusu. [Orijinal projenin](https://github.com/AminForou/mcp-gsc) bağımsız bir fork’udur. Google tarafından yayımlanmamıştır.
+
+## Beş adımda SEO çalışması
+
+1. `list_properties` ile müşteri ve mülkü doğrula. Erişim sorunu varsa `doctor(live=true)` kullan.
+2. `seo_health_report(site_url="sc-domain:example.com", limit=5)` ile iki kesinleşmiş dönemin site toplamlarını ve sayfalara göre görevleri al. Yedi analiz isteğine ek olarak güncellik kontrolü yapılır. İstersen `inspect_top` ile en çok üç indeks kontrolü ekle. Hedef sayfa belliyse doğrudan üçüncü adıma geç.
+3. Seçilen görevin `next_call` alanında `plan_page_fix` için URL ve mülk hazırdır. Cihazlar için `include_devices=true`, indeks durumu için `include_inspection=true` ekle. Düşük güven veya eksik veri varsa kaynağı değiştirmeden önce nedeni araştır.
+4. `audit_page_html` ile önceki ve sonraki herkese açık HTML’yi kontrol et. Kod değişikliğini ajan kendi proje yetkileriyle yapar. İki statik derlemeyi `gsc-verify` ile karşılaştır.
+5. Yayından sonra `track_seo_experiment` ile kaydedilmiş deneyi ölç. Kayıt yoksa `measure_page_change` aracına gerçek yayın tarihini ver. Otomatik yayımlama veya zamanlanmış ölçüm yapılmaz.
+
+`freshness_unknown` güncelliğin doğrulanamadığını, `missing_totals` eksik dönem toplamını, `partial` boş veya kesilmiş sonuçları belirtir. `reported` tüm sayfaların Google tarafından döndürüldüğü anlamına gelmez.
+
+[Örnek JSON raporu](examples/site-report.json) kurgusal verilerden üretildi. Kurulumdan sonra Google girişi olmadan `uv run --no-sync python scripts/demo.py` ile aynı raporu oluşturabilirsin.
 
 ## Windows’ta kurulum
 
@@ -9,7 +21,7 @@ Google Search Console verilerini Claude veya Codex ile incelemek için yerel MCP
 3. Git ve [uv](https://docs.astral.sh/uv/getting-started/installation/) kuruluysa PowerShell’de aşağıdaki komutları çalıştır. Örnekteki dosya yolunu değiştir.
 
 ```powershell
-git clone --branch v1.5.0 https://github.com/tahaemree/mcp-gsc.git
+git clone --branch v2.0.0 https://github.com/tahaemree/mcp-gsc.git
 Set-Location mcp-gsc
 uv sync --locked --no-dev --no-editable
 .\.venv\Scripts\gsc-readonly.exe login --profile seo --client "C:\Ozel\client.json"
@@ -80,7 +92,7 @@ MCP veriyi sağlar. Kaynak dosyalarını, projeyi açtığın Codex veya Claude 
 | `audit_page_html` | Verdiğin herkese açık HTML’de başlık, açıklama, H1, canonical, noindex, JSON-LD sözdizimi ve eksik alt öznitelikleri |
 | `measure_page_change` | Gerçek yayın gününü dışarıda bırakan 7, 14 veya 28 günlük iki dönem. Veri kesinleşmediyse `pending`, bir dönem eksikse `missing_data` |
 
-HTML kontrolü sayfa açmaz. İstemciye gizli veya kişisel içerik gönderme. HTTP başlıkları, JavaScript sonrası görünüm ve Google’ın seçtiği canonical ayrıca kontrol edilir. `noindex` ve başka bir URL’ye işaret eden canonical bilinçli olabilir.
+HTML kontrolü sayfa açmaz. `include_metadata=true` ile JSON-LD türleri, başlık ve canonical değerleri döner. Türü olmayan düğümler inceleme adayıdır. Bu kontrol zengin sonuç uygunluğunu doğrulamaz. İstemciye gizli veya kişisel içerik gönderme. HTTP başlıkları, JavaScript sonrası görünüm ve Google’ın seçtiği canonical ayrıca kontrol edilir. `noindex` ve başka bir URL’ye işaret eden canonical bilinçli olabilir.
 
 ### Ortak şablon kontrolü
 
@@ -92,9 +104,9 @@ HTML kontrolü sayfa açmaz. İstemciye gizli veya kişisel içerik gönderme. H
 
 `blog/index.html` dosyası `/blog/`, `haber.html` dosyası `/haber.html` olarak yorumlanır. Klasörler yalnızca herkese açık UTF-8 HTML içermelidir. Çıktıda yeni sorunlar, giderilen uyarılar ve kaldırılan sayfalar listelenir. Çıkış kodu 0 yeni uyarı yok, 1 inceleme gerekli, 2 girdi geçersiz anlamına gelir. Yönlendirmeleri ve kasıtlı değişiklikleri ayrıca değerlendir.
 
-### 1.0.0’dan geçiş
+### 1.x sürümünden geçiş
 
-Fork klasöründe kaydedilmemiş değişiklik olmadığını kontrol et. `git fetch origin --tags`, `git switch --detach v1.5.0`, ardından `uv sync --locked --no-dev --no-editable --reinstall-package gsc-readonly-mcp` çalıştır. Aynı profil ve program yolunu koruyarak MCP istemcisini yeniden başlat.
+Fork klasöründe kaydedilmemiş değişiklik olmadığını kontrol et. `git fetch origin --tags`, `git switch --detach v2.0.0`, ardından `uv sync --locked --no-dev --no-editable --reinstall-package gsc-readonly-mcp` çalıştır. Aynı profil ve program yolunu koruyarak MCP istemcisini yeniden başlat.
 
 ## Yetkiler ve sorun giderme
 
@@ -109,18 +121,22 @@ Fork klasöründe kaydedilmemiş değişiklik olmadığını kontrol et. `git fe
 
 ## Sürüm notları
 
+### 2.0.0
+
+seo_health_report ile kesinleşen site metriklerini ve sıralı görevleri al. inspect_top en çok üç URL’yi denetler. plan_page_fix içinde include_devices cihaz dökümünü açar. diagnose_traffic_drop için deep=true sınırı 25.000 satıra çıkarır. Sayfalamada toplamlar ilk yanıttan alınır.
+
 ### 1.5.0
 
 generate_seo_backlog tek sayfa için yinelenen işleri birleştirir. Öncelik sırasıyla kaybolma şüphesi, gerçek tıklama düşüşü, sorgu çakışması ve tıklama oranı farkıdır. Terminalde ve MCP ayarında GSC_EXPERIMENTS_DIR için projeye özel, erişimi kısıtlı bir klasörün tam yolunu kullan. Terminalde GSC_ALLOWED_SITES tanımla. Gerçek yayından sonra örnek komutu kendi değerlerinle çalıştır. `gsc-readonly record --id seo-01 --site sc-domain:example.com --page https://example.com/a/ --deployed-on 2026-06-01`. Ardından track_seo_experiment ile site_url, experiment_id ve 7, 14 veya 28 günlük dönem seç. Kayıtlar yerel JSON dosyalarıdır. Üzerine yazılmaz.
 
-### 1.5.0
+### 1.4.0
 
 find_keyword_cannibalization aynı sorgudaki lider sayfa değişimini, find_quick_wins benzer konumlardaki en az üç örneğe göre tıklama oranı farkını, find_content_decay üç tam dönemde arka arkaya düşen sayfaları gösterir. find_internal_link_opportunities için hedef page_url ve varsa satır başına bir mevcut kaynak URL içeren existing_sources ver. Link bulunduğunu kaynak dosyalarında doğrula. Öneriler tahmin veya otomatik birleştirme talimatı değildir.
 
-### 1.5.0
+### 1.3.0
 
 Bağlantıyı `gsc-readonly doctor --live` ile denetle. Kaybolan sayfalar doğrulanacak adaylardır. `plan_page_fix` için deep=true en çok 25.000 sorgu ister, include_inspection=true indeks bilgisini ekler. Kapsam %50 altındaysa güven düşer. Google verisi tek başına düzenleme izni değildir. Site trendine göre fark yüzde puandır. Sorgu farkları için query_deltas=true kullan. HTML özetini include_metadata=true ile iste. Statik çıktıda --url-style strip-html veya directory ve --exclude glob kalıplarını kullanabilirsin.
 
-### 1.5.0
+### 1.2.0
 
 Tek dönemlik satırlar kayıp sıralamasına girmez. Kesilen tarih aralıkları ve iki dönemin kapsama oranları gösterilir. Aynı mülkün güncellik sorguları birleştirilir. Geçici hatalarda en çok iki tekrar yapılır. URL tekrarları kotayı yeniden tüketmez.

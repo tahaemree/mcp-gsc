@@ -1,0 +1,122 @@
+{
+  "source": "fictional_offline_fixture",
+  "report": {
+    "site_url": "sc-domain:example.com",
+    "through": "2026-06-28",
+    "previous": {
+      "start": "2026-05-04",
+      "end": "2026-05-31",
+      "metrics": {
+        "clicks": 1500,
+        "impressions": 25000
+      }
+    },
+    "current": {
+      "start": "2026-06-01",
+      "end": "2026-06-28",
+      "metrics": {
+        "clicks": 1400,
+        "impressions": 25000
+      }
+    },
+    "page_windows": [
+      {
+        "start": "2026-04-06",
+        "end": "2026-05-03",
+        "rows": 1,
+        "capped": false
+      },
+      {
+        "start": "2026-05-04",
+        "end": "2026-05-31",
+        "rows": 1,
+        "capped": false
+      },
+      {
+        "start": "2026-06-01",
+        "end": "2026-06-28",
+        "rows": 1,
+        "capped": false
+      }
+    ],
+    "query_windows": [
+      {
+        "start": "2026-05-04",
+        "end": "2026-05-31",
+        "rows": 1,
+        "capped": false
+      },
+      {
+        "start": "2026-06-01",
+        "end": "2026-06-28",
+        "rows": 1,
+        "capped": false
+      }
+    ],
+    "tasks": [
+      {
+        "page": "https://example.com/guides/coffee/",
+        "priority": 2,
+        "signals": [
+          {
+            "kind": "click_loss",
+            "check": "Run plan_page_fix and verify query intent.",
+            "evidence": {
+              "lost_clicks": 55
+            }
+          },
+          {
+            "kind": "decay",
+            "check": "Review content age and seasonality.",
+            "evidence": {
+              "page": "https://example.com/guides/coffee/",
+              "clicks": [
+                190,
+                150,
+                95
+              ],
+              "lost_clicks": 95,
+              "change_pct": -50.0,
+              "impressions": [
+                2000,
+                2000,
+                2000
+              ],
+              "positions": [
+                4,
+                5,
+                8
+              ]
+            }
+          }
+        ],
+        "verify": [
+          "Map the exact route to source",
+          "Check intent, render and compare sibling routes",
+          "Record actual deployment date"
+        ],
+        "action": "verify_source",
+        "next_call": {
+          "tool": "plan_page_fix",
+          "arguments": {
+            "site_url": "sc-domain:example.com",
+            "page_url": "https://example.com/guides/coffee/"
+          }
+        }
+      }
+    ],
+    "note": "Investigation order only. Missing rows and CTR gaps are not verified losses. Never edit from this list alone.",
+    "status": "reported",
+    "data_limits": [],
+    "click_delta": -100,
+    "click_change_pct": -6.67,
+    "decision": "Check source and intent before editing. No candidates does not guarantee a healthy site.",
+    "workflow": [
+      "plan_page_fix",
+      "audit_page_html",
+      "host editor and build",
+      "gsc-verify",
+      "track_seo_experiment"
+    ]
+  }
+}

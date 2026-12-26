@@ -56,3 +56,4 @@ jobs:
       - run: uv run --no-sync gsc-readonly --help
       - run: uv run --no-sync gsc-verify --help
       - run: uv run --no-sync python scripts/e2e_check.py
+      - run: uv run --no-sync python scripts/demo.py
